@@ -1,63 +1,79 @@
-# OpenAuthCert
+---
+layout: home
+description: OpenAuthCert certifies that software products offer free, paywall-free open-identity support — LDAP, OIDC, SAML — with Ed25519-signed, publicly verifiable badges.
 
-Empowering implementers and relying parties with verifiable assurances that identity products interoperate securely.
+hero:
+  name: OpenAuthCert
+  text: Free & open SSO, certified.
+  tagline: Signed, verifiable certifications that identity essentials — LDAP, OIDC, SAML — stay free and out from behind enterprise paywalls.
+  image:
+    src: /favicon.svg
+    alt: OpenAuthCert mark
+  actions:
+    - theme: brand
+      text: Browse the registry
+      link: /registry
+    - theme: alt
+      text: Verify a badge
+      link: /verify
+    - theme: alt
+      text: Apply for certification
+      link: /apply
 
-<div class="hero-actions">
-  <a class="action primary" href="/registry">Browse the badge registry</a>
-  <a class="action" href="/verify">Verify a badge</a>
-  <a class="action" href="/apply">Apply for certification</a>
+features:
+  - icon: ✍️
+    title: Signed & offline-verifiable
+    details: Every badge is an Ed25519-signed JSON document. Verify it in your browser, in CI, or fully offline against the Initiative's public key.
+  - icon: 🔓
+    title: The free-SSO guarantee
+    details: Certification attests that single sign-on essentials ship in the product's free tier — no "SSO tax", no enterprise-only paywall.
+  - icon: 📡
+    title: Continuously re-checked
+    details: A nightly probe re-tests certified endpoints. Three consecutive failures trigger automatic revocation — badges can't quietly go stale.
+  - icon: 🏛️
+    title: Open governance
+    details: The registry is a public Git repository. Every issuance, renewal and revocation is a reviewable, signed commit.
+---
+
+<script setup>
+import { getAllBadges } from './.vitepress/registry'
+import BadgeCard from './.vitepress/theme/components/BadgeCard.vue'
+const latest = getAllBadges()
+  .sort((a, b) => new Date(b.issued_at) - new Date(a.issued_at))
+  .slice(0, 3)
+</script>
+
+## How it works
+
+1. **A vendor applies** with evidence that LDAP, OIDC or SAML support is available in the product's free tier → [application process](/apply).
+2. **Maintainers review and sign.** Approved badges are signed with the Initiative's Ed25519 key and merged into the [public registry](/registry).
+3. **Everyone can verify.** Badges carry a 12-month validity window, are [verifiable anywhere](/verify), and are re-probed nightly — expiry and revocation are visible instantly, including on badges embedded on vendor sites.
+
+## Latest registry entries
+
+<div class="home-latest">
+  <BadgeCard v-for="b in latest" :key="b.slug" :badge="b" />
 </div>
 
-## Why OpenAuthCert exists
+## Show a live badge on your site
 
-- **Open governance.** Vendors, deployers, and relying parties share an independent body to review implementations.
-- **Transparent criteria.** Every badge is backed by a signed JSON record and documented evidence.
-- **Trustable artifacts.** Badges can be verified offline with the published public key.
+Certified vendors can embed a status badge that updates itself — it flips to *expired* or *revoked* automatically, and clicking it opens the vendor's registry entry:
 
-## Program pillars
+```html
+<div data-openauthcert
+     data-vendor="acme-cloud"
+     data-application="cloud-sso"
+     data-version="1.0.0"></div>
+<script src="https://openauthcert.org/embed.js" async></script>
+```
 
-### Registry-first
-Badges are stored in this repository so that anyone can audit version history, evidence, and revocation notes. The VitePress site renders everything statically—no servers required.
+No cookies, no tracking — the widget only loads the badge image. Details on the [apply page](/apply#show-your-badge).
 
-### Practical verification
-Use the [verify tool](/verify) to check a badge JSON before trusting it. The registry browser exposes JSON links and evidence so you can quickly validate vendor claims.
-
-### Inclusive participation
-OpenAuthCert welcomes new vendors. Follow the [apply guide](/apply) to propose a badge, supply evidence, and monitor review.
-
-## Get involved
-
-- Join the discussion on [GitHub issues](https://github.com/openauthcert/openauthcert/issues).
-- Review the [badge specification](/spec) and [governance policy](/governance).
-- Share the [trust guidance](/trust) with your customers to embed signed evidence in documentation.
-
-<style scoped>
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin: 1.5rem 0 2rem;
-}
-
-.action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.75rem 1.2rem;
-  border-radius: 999px;
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid var(--vp-c-brand-1);
-  color: var(--vp-c-brand-1);
-}
-
-.action.primary {
-  background: var(--vp-c-brand-1);
-  color: var(--vp-c-bg);
-}
-
-.action:hover,
-.action:focus {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--vp-c-brand-1) 25%, transparent);
+<style>
+.home-latest {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  margin: 1rem 0 2rem;
 }
 </style>

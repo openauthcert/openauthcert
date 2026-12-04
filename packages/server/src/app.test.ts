@@ -12,15 +12,14 @@ import { TEST_SEED_B64, TEST_PUBLIC_KEY_PEM } from "./test-keys.js";
 
 const ADMIN = "secret-admin-token";
 
-function newApp(root: string) {
+function newApp(root: string, overrides: { adminToken?: string; seed?: string } = {}) {
   return buildApp({
     registryRoot: root,
-    privateSeedB64: TEST_SEED_B64,
+    privateSeedB64: "seed" in overrides ? overrides.seed : TEST_SEED_B64,
     publicKeyPem: TEST_PUBLIC_KEY_PEM,
-    adminToken: ADMIN,
+    adminToken: overrides.adminToken ?? ADMIN,
   });
 }
-// buildApp is async (it awaits the rate-limit plugin); every test awaits newApp.
 
 const baseBadge = {
   vendor: "acme-cloud",
@@ -28,7 +27,7 @@ const baseBadge = {
   version: "1.0.0",
   badge_type: "free-oidc-support",
   status: "certified",
-  issued_at: "2024-05-01T12:00:00Z",
+  issued_at: "2026-12-01T12:00:00Z",
   expires_at: "2999-01-01T00:00:00Z",
 };
 
@@ -36,24 +35,39 @@ describe("badge server", () => {
   let root: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "oac-reg-"));
+    root = mkdtempSync(join(tmpdir(), "oac-srv-"));
   });
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("rejects /issue without an admin token", async () => {
+  it("rejects /issue without or with a wrong admin token", async () => {
     const app = await newApp(root);
-    const res = await app.inject({
+    const noToken = await app.inject({ method: "POST", url: "/issue", payload: baseBadge });
+    expect(noToken.statusCode).toBe(401);
+    const badToken = await app.inject({
       method: "POST",
       url: "/issue",
+      headers: { authorization: "wrong" },
       payload: baseBadge,
     });
-    expect(res.statusCode).toBe(401);
+    expect(badToken.statusCode).toBe(401);
     await app.close();
   });
 
-  it("issues, lists, and verifies a badge", async () => {
+  it("returns 503 from /issue when no signing seed is configured", async () => {
+    const app = await newApp(root, { seed: undefined });
+    const res = await app.inject({
+      method: "POST",
+      url: "/issue",
+      headers: { authorization: ADMIN },
+      payload: baseBadge,
+    });
+    expect(res.statusCode).toBe(503);
+    await app.close();
+  });
+
+  it("issues, lists, reads and verifies a badge", async () => {
     const app = await newApp(root);
     const issue = await app.inject({
       method: "POST",
@@ -64,20 +78,20 @@ describe("badge server", () => {
     expect(issue.statusCode).toBe(201);
 
     const list = await app.inject({ method: "GET", url: "/badges" });
-    const body = list.json() as { count: number; items: Badge[] };
+    const body = list.json() as { count: number; items: (Badge & { effective: string })[] };
     expect(body.count).toBe(1);
-    const issued = body.items[0]!;
-    expect(issued.digital_signature).toBeTruthy();
+    expect(body.items[0]!.effective).toBe("certified");
 
-    const verify = await app.inject({
-      method: "POST",
-      url: "/verify",
-      payload: issued,
+    const one = await app.inject({
+      method: "GET",
+      url: "/badges/acme-cloud/cloud-sso/1.0.0",
     });
+    expect(one.statusCode).toBe(200);
+
+    const { effective: _e, ...issued } = one.json() as Badge & { effective: string };
+    const verify = await app.inject({ method: "POST", url: "/verify", payload: issued });
     const vbody = verify.json() as { valid: boolean; status: string; current: boolean };
-    expect(vbody.valid).toBe(true);
-    expect(vbody.status).toBe("certified");
-    expect(vbody.current).toBe(true);
+    expect(vbody).toMatchObject({ valid: true, status: "certified", current: true });
     await app.close();
   });
 
@@ -95,13 +109,23 @@ describe("badge server", () => {
     const list = await app.inject({ method: "GET", url: "/badges" });
     const issued = (list.json() as { items: Badge[] }).items[0]!;
     expect(issued.issued_at).toBeTruthy();
-    expect(issued.expires_at).toBeTruthy();
-    // Default window is 12 months out from issuance.
     expect(Date.parse(issued.expires_at)).toBeGreaterThan(Date.parse(issued.issued_at));
     await app.close();
   });
 
-  it("revokes a badge and sets revoked_at", async () => {
+  it("rejects issuing with a non-issuable status", async () => {
+    const app = await newApp(root);
+    const res = await app.inject({
+      method: "POST",
+      url: "/issue",
+      headers: { authorization: ADMIN },
+      payload: { ...baseBadge, status: "revoked" },
+    });
+    expect(res.statusCode).toBe(400);
+    await app.close();
+  });
+
+  it("revokes a badge, sets revoked_at, and the result still verifies", async () => {
     const app = await newApp(root);
     await app.inject({
       method: "POST",
@@ -116,57 +140,32 @@ describe("badge server", () => {
     });
     expect(revoke.json()).toEqual({ ok: true });
 
-    const app2 = await app.inject({
-      method: "GET",
-      url: "/badges/acme-cloud/cloud-sso",
-    });
-    const items = (app2.json() as { items: Badge[] }).items;
+    const list = await app.inject({ method: "GET", url: "/badges/acme-cloud/cloud-sso" });
+    const items = (list.json() as { items: (Badge & { effective: string })[] }).items;
     expect(items[0]!.status).toBe("revoked");
     expect(items[0]!.revoked_at).toBeTruthy();
+    expect(items[0]!.effective).toBe("revoked");
 
-    const verify = await app.inject({
-      method: "POST",
-      url: "/verify",
-      payload: items[0],
-    });
+    const { effective: _e, ...revoked } = items[0]!;
+    const verify = await app.inject({ method: "POST", url: "/verify", payload: revoked });
     const vbody = verify.json() as { valid: boolean; status: string; current: boolean };
-    expect(vbody.valid).toBe(true);
-    expect(vbody.status).toBe("revoked");
-    expect(vbody.current).toBe(false);
+    expect(vbody).toMatchObject({ valid: true, status: "revoked", current: false });
     await app.close();
   });
 
-  it("verifies a CLI-signed badge (cross-surface)", async () => {
+  it("verifies a CLI-signed badge (cross-surface) and flags expiry", async () => {
     const priv = privateKeyFromSeedB64(TEST_SEED_B64);
-    const badge: Badge = {
+    const expired: Badge = {
       ...baseBadge,
-      badge_type: "free-saml-support",
+      expires_at: "2020-01-01T00:00:00Z",
       digital_signature: "",
     } as Badge;
-    badge.digital_signature = signBadge(badge, priv);
+    expired.digital_signature = signBadge(expired, priv);
 
     const app = await newApp(root);
-    const verify = await app.inject({
-      method: "POST",
-      url: "/verify",
-      payload: badge,
-    });
-    expect((verify.json() as { valid: boolean }).valid).toBe(true);
-    await app.close();
-  });
-
-  it("rate-limits the admin /issue route", async () => {
-    const app = await newApp(root);
-    let sawTooMany = false;
-    // The rate-limit hook runs before auth, so unauthenticated calls still count.
-    for (let i = 0; i < 25; i += 1) {
-      const res = await app.inject({ method: "POST", url: "/issue", payload: baseBadge });
-      if (res.statusCode === 429) {
-        sawTooMany = true;
-        break;
-      }
-    }
-    expect(sawTooMany).toBe(true);
+    const verify = await app.inject({ method: "POST", url: "/verify", payload: expired });
+    const vbody = verify.json() as { valid: boolean; status: string; current: boolean };
+    expect(vbody).toMatchObject({ valid: true, status: "expired", current: false });
     await app.close();
   });
 
@@ -174,10 +173,29 @@ describe("badge server", () => {
     const app = await newApp(root);
     const res = await app.inject({
       method: "GET",
-      url: "/badges/..%2f..%2fetc/passwd",
+      url: "/badges/..%2f..%2fetc/passwd/x",
     });
-    // Either a 400 from the segment guard or an empty list — never a file read.
-    expect([200, 400, 404, 500]).toContain(res.statusCode);
+    // The segment guard rejects it — never a file read outside the root.
+    expect([400, 404, 500]).toContain(res.statusCode);
+    await app.close();
+  });
+
+  it("rate-limits the admin route", async () => {
+    const app = await newApp(root);
+    let limited = false;
+    for (let i = 0; i < 25; i += 1) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/issue",
+        headers: { authorization: "wrong" },
+        payload: baseBadge,
+      });
+      if (res.statusCode === 429) {
+        limited = true;
+        break;
+      }
+    }
+    expect(limited).toBe(true);
     await app.close();
   });
 });

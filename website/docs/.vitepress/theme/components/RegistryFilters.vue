@@ -11,188 +11,167 @@ export interface RegistryQuery {
 }
 
 const props = defineProps<{
-  query: RegistryQuery
   vendors: string[]
   apps: string[]
   types: string[]
   statuses: string[]
 }>()
 
-const emit = defineEmits<{
-  (e: 'update:query', value: RegistryQuery): void
-}>()
+const emit = defineEmits<{ (e: 'update:query', value: RegistryQuery): void }>()
+
+const filterKeys = ['q', 'vendor', 'app', 'type', 'status'] as const
+// Initialize every key to '' so <select v-model> always has a matching option.
+const local = reactive<Record<string, string>>(
+  Object.fromEntries(filterKeys.map((k) => [k, ''])),
+)
 
 const route = useRoute()
 const router = useRouter()
 
-const local = reactive<RegistryQuery>({ ...props.query })
-
-const filterKeys = ['q', 'vendor', 'app', 'type', 'status'] as const
-
-type FilterKey = (typeof filterKeys)[number]
-
-const toStringValue = (value: unknown) => {
-  if (Array.isArray(value)) return value[0]
-  return typeof value === 'string' ? value : undefined
+function parseQuery(): Record<string, string> {
+  if (typeof window === 'undefined') return {}
+  const params = new URLSearchParams(window.location.search)
+  const out: Record<string, string> = {}
+  for (const key of filterKeys) {
+    const v = params.get(key)
+    if (v) out[key] = v
+  }
+  return out
 }
 
+// Hydrate from the URL query on load AND on navigation — this is what makes
+// embed deep links (/registry?vendor=…&app=…) pre-filter.
 watch(
-  () => route.query ?? {},
-  (query) => {
+  () => route.path + (typeof window !== 'undefined' ? window.location.search : ''),
+  () => {
+    const query = parseQuery()
     let changed = false
-    filterKeys.forEach((key) => {
-      const next = toStringValue(query[key])
-      if (next !== (local[key] ?? undefined)) {
+    for (const key of filterKeys) {
+      const next = query[key]
+      if ((next ?? '') !== (local[key] ?? '')) {
         changed = true
-        if (next) {
-          local[key] = next
-        } else {
-          delete local[key]
-        }
+        local[key] = next ?? ''
       }
-    })
-    if (changed) {
-      emit('update:query', { ...local })
     }
+    if (changed) emitQuery()
   },
-  { immediate: true }
+  { immediate: true },
 )
 
-function update(key: FilterKey, value?: string) {
-  if (value && value.length) {
-    local[key] = value
-  } else {
-    delete local[key]
+function applyRoute(): void {
+  if (typeof window === 'undefined') return
+  const params = new URLSearchParams(window.location.search)
+  for (const key of filterKeys) {
+    const v = local[key]
+    if (v) params.set(key, v)
+    else params.delete(key)
   }
-  emit('update:query', { ...local })
+  const qs = params.toString()
+  router.go(`${route.path}${qs ? `?${qs}` : ''}`)
+}
+
+function emitQuery(): void {
+  const q: Record<string, string> = {}
+  for (const key of filterKeys) if (local[key]) q[key] = local[key]
+  emit('update:query', q)
+}
+
+function onInput(): void {
+  emitQuery()
   applyRoute()
 }
 
-function applyRoute() {
-  const preserved: Record<string, any> = { ...(route.query ?? {}) }
-  filterKeys.forEach((key) => {
-    delete preserved[key]
-  })
-
-  const next: Record<string, string> = {}
-  filterKeys.forEach((key) => {
-    const value = local[key]
-    if (value && value.length) {
-      next[key] = value
-    }
-  })
-
-  const target = { ...preserved, ...next }
-  const current = route.query ?? {}
-  const same = filterKeys.every((key) => toStringValue(current[key]) === local[key])
-  if (!same || Object.keys(target).length !== Object.keys(current).length) {
-    router.replace({ query: target })
-  }
+function clearAll(): void {
+  for (const key of filterKeys) local[key] = ''
+  onInput()
 }
 </script>
 
 <template>
-  <form class="filters" @submit.prevent aria-label="Registry filters">
-    <div class="field">
-      <label for="search">Search</label>
+  <form class="registry-filters" @submit.prevent>
+    <label class="registry-filters__search">
+      <span class="visually-hidden">Search badges</span>
       <input
-        id="search"
+        v-model="local.q"
         type="search"
-        name="search"
-        :value="local.q ?? ''"
-        @input="update('q', ($event.target as HTMLInputElement).value.trim())"
-        placeholder="Search vendor, application, notes..."
+        placeholder="Search vendor, application, notes…"
+        @input="onInput"
       />
-    </div>
-
-    <div class="field">
-      <label for="vendor">Vendor</label>
-      <select
-        id="vendor"
-        name="vendor"
-        :value="local.vendor ?? ''"
-        @change="update('vendor', ($event.target as HTMLSelectElement).value || undefined)"
-      >
+    </label>
+    <div class="registry-filters__row">
+      <select v-model="local.vendor" @change="onInput">
         <option value="">All vendors</option>
-        <option v-for="vendor in vendors" :key="vendor" :value="vendor">{{ vendor }}</option>
+        <option v-for="v in props.vendors" :key="v" :value="v">{{ v }}</option>
       </select>
-    </div>
-
-    <div class="field">
-      <label for="app">Application</label>
-      <select
-        id="app"
-        name="app"
-        :value="local.app ?? ''"
-        @change="update('app', ($event.target as HTMLSelectElement).value || undefined)"
-      >
+      <select v-model="local.app" @change="onInput">
         <option value="">All applications</option>
-        <option v-for="app in apps" :key="app" :value="app">{{ app }}</option>
+        <option v-for="a in props.apps" :key="a" :value="a">{{ a }}</option>
       </select>
-    </div>
-
-    <div class="field">
-      <label for="type">Badge type</label>
-      <select
-        id="type"
-        name="type"
-        :value="local.type ?? ''"
-        @change="update('type', ($event.target as HTMLSelectElement).value || undefined)"
-      >
+      <select v-model="local.type" @change="onInput">
         <option value="">All badge types</option>
-        <option v-for="type in types" :key="type" :value="type">{{ type }}</option>
+        <option v-for="t in props.types" :key="t" :value="t">{{ t }}</option>
       </select>
-    </div>
-
-    <div class="field">
-      <label for="status">Status</label>
-      <select
-        id="status"
-        name="status"
-        :value="local.status ?? ''"
-        @change="update('status', ($event.target as HTMLSelectElement).value || undefined)"
-      >
+      <select v-model="local.status" @change="onInput">
         <option value="">All statuses</option>
-        <option v-for="status in statuses" :key="status" :value="status">{{ status }}</option>
+        <option v-for="s in props.statuses" :key="s" :value="s">{{ s }}</option>
       </select>
+      <button type="button" class="registry-filters__clear" @click="clearAll">
+        Clear
+      </button>
     </div>
   </form>
 </template>
 
 <style scoped>
-.filters {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  background: var(--vp-c-bg-soft);
-  padding: 1rem;
-  border-radius: 12px;
-  border: 1px solid var(--vp-c-divider);
-}
-
-.field {
+.registry-filters {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.75rem;
+  margin: 1rem 0 1.5rem;
 }
-
-label {
-  font-weight: 600;
+.registry-filters__search input {
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: var(--vp-c-bg-soft);
+  font-size: 0.95rem;
+}
+.registry-filters__search input:focus {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 1px;
+}
+.registry-filters__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.registry-filters__row select {
+  flex: 1 1 10rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
   font-size: 0.9rem;
 }
-
-input,
-select {
-  padding: 0.5rem 0.6rem;
-  border-radius: 8px;
+.registry-filters__clear {
+  padding: 0.5rem 0.9rem;
   border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
 }
-
-input:focus,
-select:focus {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
+.registry-filters__clear:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 </style>

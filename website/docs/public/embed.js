@@ -12,10 +12,10 @@
  *
  * Or with a single slug: <div data-openauthcert data-badge="acme-cloud/cloud-sso/1.0.0"></div>
  *
- * The badge image is generated/refreshed on openauthcert.org, so it flips to
- * "expired" or "revoked" on its own. Clicking it opens the registry filtered to
- * that vendor + application. No tracking, no cookies, no external calls beyond
- * loading the badge image from openauthcert.org.
+ * The badge image is regenerated on openauthcert.org, so it flips to
+ * "expired" or "revoked" on its own. Clicking it opens the registry filtered
+ * to that vendor + application. No cookies, no tracking, no network calls
+ * beyond loading the badge image.
  *
  * URL logic mirrors `@openauthcert/core` (statusSvgPath / registryDeepLink).
  */
@@ -25,7 +25,7 @@
   var DEFAULT_SITE = "https://openauthcert.org";
 
   // Resolve the site origin from this script's own src so the widget works on
-  // staging/preview hosts too; fall back to the production domain.
+  // staging hosts too; fall back to the production domain.
   function siteOrigin() {
     try {
       var cur = document.currentScript;
@@ -34,6 +34,13 @@
       /* ignore */
     }
     return DEFAULT_SITE;
+  }
+
+  // Trim trailing slashes in linear time (no regex backtracking).
+  function trimTrailingSlashes(s) {
+    var end = s.length;
+    while (end > 0 && s.charCodeAt(end - 1) === 0x2f /* '/' */) end -= 1;
+    return s.slice(0, end);
   }
 
   function parseConfig(el) {
@@ -51,13 +58,6 @@
     }
     if (!vendor || !application || !version) return null;
     return { vendor: vendor, application: application, version: version };
-  }
-
-  // Trim trailing slashes in linear time (no regex backtracking).
-  function trimTrailingSlashes(s) {
-    var end = s.length;
-    while (end > 0 && s.charCodeAt(end - 1) === 0x2f /* '/' */) end -= 1;
-    return s.slice(0, end);
   }
 
   function urlsFor(cfg, site) {

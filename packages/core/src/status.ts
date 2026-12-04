@@ -12,9 +12,9 @@ import type { Badge, EffectiveStatus } from "./types.js";
 export const DEFAULT_VALIDITY_MONTHS = 12;
 
 /**
- * True when `expires_at` is in the past relative to `now` (ms epoch).
- * Fails **closed**: a missing or unparseable `expires_at` is treated as expired,
- * so a malformed badge can never appear indefinitely valid.
+ * True when `expires_at` is at or before `now` (ms epoch).
+ * Fails **closed**: a missing or unparseable `expires_at` reads as expired, so
+ * a malformed badge can never appear indefinitely valid.
  */
 export function isExpired(
   badge: Pick<Badge, "expires_at">,
@@ -48,8 +48,9 @@ export function isCurrentlyCertified(
 }
 
 /**
- * Compute an RFC 3339 expiry `months` after the given ISO instant, normalized
- * to a trailing "Z" (UTC) like the rest of the badge timestamps.
+ * RFC 3339 instant `months` after the given ISO instant, normalized to a
+ * trailing "Z" (UTC, seconds precision). Clamps to the target month's end
+ * instead of overflowing (Jan 31 + 1 month → Feb 28/29, never Mar 2/3).
  */
 export function addMonthsIso(iso: string, months: number): string {
   const src = new Date(iso);
@@ -57,8 +58,7 @@ export function addMonthsIso(iso: string, months: number): string {
     throw new Error(`invalid ISO timestamp: ${iso}`);
   }
   const day = src.getUTCDate();
-  // Build the target month at day 1 (always valid), then clamp the day to that
-  // month's length so e.g. Jan 31 + 1 month → Feb 28/29 instead of overflowing.
+  // Build the target month at day 1 (always valid), then clamp the day.
   const target = new Date(
     Date.UTC(
       src.getUTCFullYear(),
@@ -74,4 +74,9 @@ export function addMonthsIso(iso: string, months: number): string {
   ).getUTCDate();
   target.setUTCDate(Math.min(day, lastDay));
   return target.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** Current UTC instant as a badge timestamp (seconds precision, trailing Z). */
+export function nowIso(): string {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }

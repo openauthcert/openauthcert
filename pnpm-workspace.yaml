@@ -1,3 +1,15 @@
 packages:
   - 'packages/*'
   - 'website'
+
+# A single declared version per shared dependency: the structural fix for the
+# importer/snapshot drift that corrupted the v1 lockfile.
+catalog:
+  typescript: ^6.0.3
+  vitest: ^5.0.5
+  '@vitest/coverage-v8': ^5.0.5
+  '@types/node': ^22.10.0
+  vue: ^3.5.40
+  # vitest 5 needs vite >=6; vitepress pins vite 5. The engine packages carry
+  # their own vite so the two coexist (pnpm isolates per-package peers).
+  vite: ^7.0.0

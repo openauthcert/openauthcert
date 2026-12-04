@@ -1,27 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { statusSvgUrl, registryDeepLink } from '@openauthcert/core/browser'
+import { GITHUB_REPO_URL, SITE_URL } from '../site-config'
 import type { Badge } from '../../registry'
+import EvidenceLinks from './EvidenceLinks.vue'
 
 const props = defineProps<{ badge: Badge }>()
 
-const effective = computed(() => props.badge.effective ?? props.badge.status)
 const issued = computed(() => formatDate(props.badge.issued_at))
 const expires = computed(() =>
-  props.badge.expires_at ? formatDate(props.badge.expires_at) : undefined
+  props.badge.expires_at ? formatDate(props.badge.expires_at) : undefined,
 )
 const revoked = computed(() =>
-  props.badge.revoked_at ? formatDate(props.badge.revoked_at) : undefined
+  props.badge.revoked_at ? formatDate(props.badge.revoked_at) : undefined,
 )
 
-const siteUrl = 'https://openauthcert.org'
-const badgeImg = computed(() => statusSvgUrl(props.badge, siteUrl))
-const registryUrl = computed(() => registryDeepLink(props.badge, siteUrl))
+const jsonUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/${props.badge.path}`)
+const badgeImg = computed(() => statusSvgUrl(props.badge, SITE_URL))
+const registryUrl = computed(() => registryDeepLink(props.badge, SITE_URL))
+
 const embedMarkdown = computed(
-  () => `[![OpenAuthCert](${badgeImg.value})](${registryUrl.value})`
+  () => `[![OpenAuthCert](${badgeImg.value})](${registryUrl.value})`,
 )
 const embedHtml = computed(
-  () => `<a href="${registryUrl.value}"><img src="${badgeImg.value}" alt="OpenAuthCert status"></a>`
+  () => `<a href="${registryUrl.value}"><img src="${badgeImg.value}" alt="OpenAuthCert status"></a>`,
 )
 const widgetSnippet = computed(
   () =>
@@ -29,37 +31,35 @@ const widgetSnippet = computed(
     `     data-vendor="${props.badge.vendor}"\n` +
     `     data-application="${props.badge.application}"\n` +
     `     data-version="${props.badge.version}"></div>\n` +
-    `<script src="${siteUrl}/embed.js" async><\/script>`
+    `<script src="${SITE_URL}/embed.js" async><\/script>`,
 )
 
-function formatDate(value: string) {
+function formatDate(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('en', {
     year: 'numeric',
     month: 'short',
-    day: '2-digit'
+    day: '2-digit',
   }).format(date)
 }
 </script>
 
 <template>
-  <article class="badge-card" :class="{ revoked: badge.revoked }" aria-live="polite">
+  <article class="oac-card badge-card" :class="{ inactive: badge.effective !== 'certified' }">
     <header class="badge-card__header">
       <div>
         <h3 class="badge-card__title">
-          <span class="vendor">{{ badge.vendor }}</span>
+          <span class="vendor">{{ badge.vendorName ?? badge.vendor }}</span>
           <span class="sep">/</span>
-          <span class="application">{{ badge.application }}</span>
+          <span>{{ badge.application }}</span>
         </h3>
         <p class="badge-card__meta">
-          Version <strong>{{ badge.version }}</strong>
-          · <span class="badge-type">{{ badge.badge_type }}</span>
+          v{{ badge.version }} · <code>{{ badge.badge_type }}</code>
+          <span v-if="badge.example" class="badge-card__example">Example</span>
         </p>
       </div>
-      <span class="status" :data-status="effective">
-        {{ effective }}
-      </span>
+      <span class="oac-status" :data-status="badge.effective">{{ badge.effective }}</span>
     </header>
 
     <dl class="badge-card__dates">
@@ -68,7 +68,7 @@ function formatDate(value: string) {
         <dd>{{ issued }}</dd>
       </div>
       <div v-if="badge.expires_at">
-        <dt>{{ effective === 'expired' ? 'Expired' : 'Expires' }}</dt>
+        <dt>{{ badge.effective === 'expired' ? 'Expired' : 'Expires' }}</dt>
         <dd>{{ expires }}</dd>
       </div>
       <div v-if="badge.revoked_at">
@@ -77,15 +77,21 @@ function formatDate(value: string) {
       </div>
     </dl>
 
-    <p v-if="badge.notes" class="badge-card__notes">
-      <span v-if="badge.revoked" class="badge-card__notes-label">Revocation note:</span>
-      <span>{{ badge.notes }}</span>
+    <p v-if="badge.notes" class="badge-card__notes">{{ badge.notes }}</p>
+
+    <EvidenceLinks :badge="badge" />
+
+    <p class="badge-card__links">
+      <a :href="jsonUrl" rel="noopener" target="_blank">View signed JSON ↗</a>
     </p>
 
     <details class="badge-card__embed">
       <summary>Embed this badge</summary>
-      <p>A live status image — it updates to <em>expired</em> or <em>revoked</em> automatically.</p>
-      <img :src="badgeImg" alt="OpenAuthCert status preview" />
+      <p>
+        A live status image — it flips to <em>expired</em> or <em>revoked</em> automatically.
+        Clicking it opens this registry entry.
+      </p>
+      <img :src="badgeImg" alt="OpenAuthCert status preview" height="20" />
       <label>Markdown</label>
       <pre><code>{{ embedMarkdown }}</code></pre>
       <label>HTML</label>
@@ -93,107 +99,104 @@ function formatDate(value: string) {
       <label>Clickable widget (JS)</label>
       <pre><code>{{ widgetSnippet }}</code></pre>
     </details>
-    <slot />
   </article>
 </template>
 
 <style scoped>
 .badge-card {
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
-  padding: 1rem 1.25rem;
-  background: var(--vp-c-bg-soft);
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  transition: border-color 0.2s ease, background 0.2s ease;
 }
-
-.badge-card:hover,
-.badge-card:focus-within {
-  border-color: var(--vp-c-brand-1);
-  background: var(--vp-c-bg-soft-up);
+.badge-card.inactive {
+  opacity: 0.92;
 }
-
-.badge-card.revoked {
-  background: var(--vp-c-bg);
-  border-color: var(--vp-c-danger-2);
-  opacity: 0.9;
-}
-
 .badge-card__header {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
   align-items: flex-start;
+  gap: 1rem;
 }
-
 .badge-card__title {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.3rem;
   align-items: baseline;
 }
-
 .badge-card__title .vendor {
-  font-weight: 600;
+  font-weight: 700;
 }
-
+.badge-card__title .sep {
+  color: var(--vp-c-text-3);
+}
 .badge-card__meta {
   margin: 0.25rem 0 0;
   color: var(--vp-c-text-2);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
-
-.status {
-  text-transform: uppercase;
-  font-size: 0.8rem;
+.badge-card__example {
+  font-size: 0.68rem;
   font-weight: 700;
+  text-transform: uppercase;
   letter-spacing: 0.05em;
-  padding: 0.25rem 0.5rem;
-  border-radius: 999px;
-  background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
+  border: 1px solid var(--vp-c-brand-1);
+  border-radius: 999px;
+  padding: 0.08rem 0.5rem;
 }
-
-.status[data-status='revoked'] {
-  background: var(--vp-c-danger-soft);
-  color: var(--vp-c-danger-1);
+.badge-card__dates {
+  display: flex;
+  gap: 1.5rem;
+  margin: 0;
 }
-
-.status[data-status='pending'] {
-  background: var(--vp-c-warning-soft);
-  color: var(--vp-c-warning-1);
-}
-
-.status[data-status='expired'],
-.status[data-status='denied'] {
-  background: var(--vp-c-default-soft);
+.badge-card__dates dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--vp-c-text-2);
 }
-
-.badge-card__embed {
-  font-size: 0.9rem;
-  border-top: 1px dashed var(--vp-c-divider);
-  padding-top: 0.5rem;
+.badge-card__dates dd {
+  margin: 0.2rem 0 0;
+  font-weight: 600;
+  font-size: 0.92rem;
 }
-
+.badge-card__notes {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--vp-c-brand-1);
+  background: var(--vp-c-bg);
+  border-radius: 0 8px 8px 0;
+  color: var(--vp-c-text-2);
+  font-size: 0.88rem;
+}
+.badge-card__links {
+  margin: 0;
+  font-size: 0.88rem;
+}
+.badge-card__embed {
+  font-size: 0.88rem;
+  border-top: 1px dashed var(--vp-c-divider);
+  padding-top: 0.6rem;
+}
 .badge-card__embed summary {
   cursor: pointer;
   font-weight: 600;
   color: var(--vp-c-brand-1);
 }
-
 .badge-card__embed label {
   display: block;
   margin-top: 0.5rem;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--vp-c-text-2);
 }
-
 .badge-card__embed pre {
   margin: 0.25rem 0 0;
   padding: 0.5rem 0.75rem;
@@ -201,43 +204,9 @@ function formatDate(value: string) {
   border: 1px solid var(--vp-c-divider);
   border-radius: 8px;
   overflow-x: auto;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
-
 .badge-card__embed img {
   margin-top: 0.5rem;
-}
-
-.badge-card__dates {
-  display: flex;
-  gap: 1.5rem;
-  margin: 0;
-}
-
-.badge-card__dates dt {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  color: var(--vp-c-text-2);
-}
-
-.badge-card__dates dd {
-  margin: 0.25rem 0 0;
-  font-weight: 600;
-}
-
-.badge-card__notes {
-  margin: 0;
-  padding: 0.75rem;
-  border-left: 3px solid var(--vp-c-brand-1);
-  background: var(--vp-c-bg-soft);
-  color: var(--vp-c-text-1);
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.badge-card__notes-label {
-  font-weight: 700;
-  color: var(--vp-c-danger-1);
 }
 </style>

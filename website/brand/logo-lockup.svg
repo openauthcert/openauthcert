@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 64" role="img" aria-label="OpenAuthCert">
+  <!-- Horizontal lockup for light surfaces (mark + wordmark). -->
+  <g>
+    <path d="M 55.18 25.79 A 24 24 0 1 1 38.21 8.82"
+          fill="none" stroke="#4F46E5" stroke-width="8" stroke-linecap="round"/>
+    <path d="M 41 15.5 L 46.5 21 L 57 9.5"
+          fill="none" stroke="#10B981" stroke-width="6.5"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="32" cy="29" r="6" fill="#4F46E5"/>
+    <path d="M 29.4 33.2 L 34.6 33.2 L 36.8 45.5 L 27.2 45.5 Z" fill="#4F46E5"/>
+  </g>
+  <text x="76" y="42" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="30" font-weight="700" letter-spacing="-0.5">
+    <tspan fill="#4F46E5">Open</tspan><tspan fill="#0F172A">AuthCert</tspan>
+  </text>
+</svg>

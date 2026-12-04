@@ -1,8 +1,14 @@
 // Generates an embeddable status SVG for every registry badge into
 // docs/public/badges/<vendor>/<application>/<version>.svg. The status is the
 // *effective* status (certified flips to "expired" once expires_at passes), so
-// rebuilding the site nightly keeps embedded badges current.
-import { readdirSync, lstatSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+// the nightly site rebuild keeps embedded badges current.
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { effectiveStatus } from "@openauthcert/core";
@@ -12,12 +18,13 @@ const registryRoot = fileURLToPath(
 );
 const outRoot = fileURLToPath(new URL("../docs/public/badges", import.meta.url));
 
+// Brand status palette (keep in sync with theme/custom.css).
 const COLORS = {
-  certified: "#2ea043",
-  expired: "#8b949e",
-  revoked: "#cf222e",
-  pending: "#bf8700",
-  denied: "#cf222e",
+  certified: "#10B981",
+  expired: "#64748B",
+  revoked: "#DC2626",
+  pending: "#D97706",
+  denied: "#DC2626",
 };
 
 function esc(s) {
@@ -28,7 +35,7 @@ function esc(s) {
 
 function svg(status) {
   const right = status;
-  const color = COLORS[status] ?? "#8b949e";
+  const color = COLORS[status] ?? "#64748B";
   const label = "OpenAuthCert";
   const lw = 96;
   const rw = 14 + right.length * 6.5;
@@ -37,7 +44,7 @@ function svg(status) {
   <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
   <clipPath id="r"><rect width="${w}" height="20" rx="3"/></clipPath>
   <g clip-path="url(#r)">
-    <rect width="${lw}" height="20" fill="#33373d"/>
+    <rect width="${lw}" height="20" fill="#1E293B"/>
     <rect x="${lw}" width="${w - lw}" height="20" fill="${color}"/>
     <rect width="${w}" height="20" fill="url(#s)"/>
   </g>

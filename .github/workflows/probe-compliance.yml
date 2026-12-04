@@ -14,17 +14,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Build core + CLI
         run: pnpm --filter @openauthcert/cli... build
 
       # Restore the persistent failure counter from the evidence-data branch so
-      # the 3-strikes rule survives across nightly runs.
+      # the 3-strikes rule survives across nightly runs. The path matches what
+      # the publish step below commits.
       - name: Restore probe state
         run: |
           mkdir -p registry/evidence
@@ -40,6 +41,13 @@ jobs:
             --state registry/evidence/probe-state.json \
             --threshold 3
 
+      - name: Summarize
+        run: |
+          echo "## Nightly compliance probe" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat registry/evidence/revoke-list.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publish evidence + state to evidence-data branch
         if: always()
         run: |
@@ -50,16 +58,16 @@ jobs:
           git commit -m "evidence: $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "no evidence changes"
           git push -f origin evidence-data
 
-      # If any badge crossed the 3-failure threshold, re-sign it as revoked and
-      # open a PR against main. (The 3-strikes gate already filters transient blips.)
+      # If any badge crossed the 3-failure threshold ON THIS RUN, re-sign it as
+      # revoked and open an auto-merging PR against main. The PR body goes
+      # through --body-file: never inline multi-line strings in YAML here.
       - name: Open auto-revocation PR
-        if: ${{ hashFiles('registry/evidence/revoke-list.json') != '' }}
         env:
           OAC_PRIVATE_KEY_B64: ${{ secrets.OAC_PRIVATE_KEY_B64 }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # revoke-list.json is always written; skip when it's an empty array.
-          if [ "$(node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync('registry/evidence/revoke-list.json','utf8')).length))")" = "0" ]; then
+          count=$(node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync('registry/evidence/revoke-list.json','utf8')).length))")
+          if [ "$count" = "0" ]; then
             echo "no badges crossed the revocation threshold"
             exit 0
           fi
@@ -67,33 +75,36 @@ jobs:
             echo "::warning::revocations pending but OAC_PRIVATE_KEY_B64 is not set; skipping auto-revocation"
             exit 0
           fi
-          # Work from a clean copy of main (the evidence checkout above is throwaway).
+          cp registry/evidence/revoke-list.json "$RUNNER_TEMP/revoke-list.json"
           git fetch origin main
-          git checkout -B auto-revoke/${{ github.run_id }} origin/main
+          git checkout -B "auto-revoke/${{ github.run_id }}" origin/main
           printf '%s' "$OAC_PRIVATE_KEY_B64" > "$RUNNER_TEMP/seed.b64"
-          mapfile -t SLUGS < <(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('registry/evidence/revoke-list.json','utf8')).join('\n'))")
-          for slug in "${SLUGS[@]}"; do
+          while IFS= read -r slug; do
             [ -z "$slug" ] && continue
             path="registry/badge-registry/$slug.json"
             node packages/cli/dist/cli.js revoke "$path" \
               --seed-b64 "@$RUNNER_TEMP/seed.b64" \
-              --notes "Automated revocation: failed compliance probe on 3 consecutive runs."
+              --notes "Automated revocation: failed the compliance probe on 3 consecutive runs."
             git add "$path"
-          done
+          done < <(node -e "console.log(JSON.parse(require('fs').readFileSync('$RUNNER_TEMP/revoke-list.json','utf8')).join('\n'))")
           git config user.name "oac-bot"
           git config user.email "bot@openauthcert.org"
           git commit -m "Auto-revoke badges failing compliance" || { echo "nothing to revoke"; exit 0; }
-          git push -u origin auto-revoke/${{ github.run_id }}
-          pr_url=$(gh pr create --base main --head auto-revoke/${{ github.run_id }} \
+          git push -u origin "auto-revoke/${{ github.run_id }}"
+          {
+            echo "The nightly compliance probe found these badges non-compliant for 3 consecutive runs. They have been re-signed as revoked."
+            echo
+            echo "This PR auto-merges once required checks pass."
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/revoke-list.json"
+            echo '```'
+          } > "$RUNNER_TEMP/pr-body.md"
+          pr_url=$(gh pr create --base main --head "auto-revoke/${{ github.run_id }}" \
             --title "Auto-revoke: badges failing compliance probe" \
-            --body "The nightly compliance probe found these badges non-compliant for 3 consecutive runs. They have been re-signed as \`revoked\`.
-
-This PR is set to **auto-merge once required checks pass**.
-
-$(cat registry/evidence/revoke-list.json)")
+            --body-file "$RUNNER_TEMP/pr-body.md")
           echo "opened $pr_url"
-          # Merge automatically once required checks pass. Requires repo
-          # Settings -> General -> "Allow auto-merge" to be enabled; if it isn't,
-          # this warns and the PR stays open for manual merge.
+          # Requires repo Settings -> General -> "Allow auto-merge"; otherwise the
+          # PR stays open for manual merge and we only warn.
           gh pr merge --auto --squash "$pr_url" \
             || echo "::warning::could not enable auto-merge (is 'Allow auto-merge' enabled?); PR left open"
