@@ -107,3 +107,7 @@ so a stale "certified" graphic can never linger on your site:
 
 The widget sets no cookies, does no tracking, and makes no network calls beyond
 loading the badge image.
+
+**Dark page?** Every badge is also served as a white-background variant with a
+hairline border: append `-white` to the image filename
+(`…/VERSION-white.svg`), or set `data-variant="white"` on the widget `div`.

@@ -11,6 +11,7 @@
  *   <script src="https://openauthcert.org/embed.js" async></script>
  *
  * Or with a single slug: <div data-openauthcert data-badge="acme-cloud/cloud-sso/1.0.0"></div>
+ * Add data-variant="white" for the white-background badge (for dark pages).
  *
  * The badge image is regenerated on openauthcert.org, so it flips to
  * "expired" or "revoked" on its own. Clicking it opens the registry filtered
@@ -57,7 +58,9 @@
       }
     }
     if (!vendor || !application || !version) return null;
-    return { vendor: vendor, application: application, version: version };
+    // Only "white" is a known variant; anything else falls back to default.
+    var variant = el.getAttribute("data-variant") === "white" ? "white" : "default";
+    return { vendor: vendor, application: application, version: version, variant: variant };
   }
 
   function urlsFor(cfg, site) {
@@ -65,8 +68,9 @@
     var v = encodeURIComponent(cfg.vendor);
     var a = encodeURIComponent(cfg.application);
     var ver = encodeURIComponent(cfg.version);
+    var suffix = cfg.variant === "white" ? "-white" : "";
     return {
-      img: base + "/badges/" + v + "/" + a + "/" + ver + ".svg",
+      img: base + "/badges/" + v + "/" + a + "/" + ver + suffix + ".svg",
       link: base + "/registry?vendor=" + v + "&app=" + a,
     };
   }

@@ -17,6 +17,7 @@ const revoked = computed(() =>
 
 const jsonUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/${props.badge.path}`)
 const badgeImg = computed(() => statusSvgUrl(props.badge, SITE_URL))
+const badgeImgWhite = computed(() => statusSvgUrl(props.badge, SITE_URL, 'white'))
 const registryUrl = computed(() => registryDeepLink(props.badge, SITE_URL))
 
 const embedMarkdown = computed(
@@ -91,7 +92,19 @@ function formatDate(value: string): string {
         A live status image — it flips to <em>expired</em> or <em>revoked</em> automatically.
         Clicking it opens this registry entry.
       </p>
-      <img :src="badgeImg" alt="OpenAuthCert status preview" height="20" />
+      <div class="badge-card__variants">
+        <span class="badge-card__variant badge-card__variant--light">
+          <img :src="badgeImg" alt="OpenAuthCert status preview" height="20" />
+        </span>
+        <span class="badge-card__variant badge-card__variant--dark">
+          <img :src="badgeImgWhite" alt="OpenAuthCert status preview, white variant" height="20" />
+        </span>
+      </div>
+      <p class="badge-card__variant-hint">
+        Two variants: the default (dark label) and a white one for dark pages —
+        append <code>-white.svg</code> to the image URL, or set
+        <code>data-variant="white"</code> on the widget.
+      </p>
       <label>Markdown</label>
       <pre><code>{{ embedMarkdown }}</code></pre>
       <label>HTML</label>
@@ -208,5 +221,32 @@ function formatDate(value: string): string {
 }
 .badge-card__embed img {
   margin-top: 0.5rem;
+}
+.badge-card__variants {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.25rem;
+}
+.badge-card__variant {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+}
+.badge-card__variant img {
+  margin-top: 0;
+}
+.badge-card__variant--light {
+  background: #ffffff;
+}
+.badge-card__variant--dark {
+  background: #0f172a;
+}
+.badge-card__variant-hint {
+  font-size: 0.78rem;
+  color: var(--vp-c-text-2);
+  margin: 0.25rem 0 0;
 }
 </style>

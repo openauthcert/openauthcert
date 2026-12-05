@@ -16,19 +16,34 @@ function trimTrailingSlashes(url: string): string {
   return url.slice(0, end);
 }
 
+/**
+ * Status-SVG color variants. `default` has a dark label panel (reads well on
+ * light pages); `white` has a white label panel with a hairline border (for
+ * vendors whose pages are dark, or who want a light badge).
+ */
+export type BadgeSvgVariant = "default" | "white";
+
+function variantSuffix(variant: BadgeSvgVariant): string {
+  return variant === "white" ? "-white" : "";
+}
+
 /** Site-root path of a badge's status SVG, e.g. `/badges/acme/cloud-sso/1.0.0.svg`. */
-export function statusSvgPath(b: BadgeSlugParts): string {
+export function statusSvgPath(
+  b: BadgeSlugParts,
+  variant: BadgeSvgVariant = "default",
+): string {
   return `/badges/${encodeURIComponent(b.vendor)}/${encodeURIComponent(
     b.application,
-  )}/${encodeURIComponent(b.version)}.svg`;
+  )}/${encodeURIComponent(b.version)}${variantSuffix(variant)}.svg`;
 }
 
 /** Absolute URL of a badge's status SVG. */
 export function statusSvgUrl(
   b: BadgeSlugParts,
   siteUrl: string = DEFAULT_SITE_URL,
+  variant: BadgeSvgVariant = "default",
 ): string {
-  return `${trimTrailingSlashes(siteUrl)}${statusSvgPath(b)}`;
+  return `${trimTrailingSlashes(siteUrl)}${statusSvgPath(b, variant)}`;
 }
 
 /**
