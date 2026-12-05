@@ -140,6 +140,26 @@ describe("oac CLI integration", () => {
     expect(validate.code, validate.stderr).toBe(0);
   });
 
+  it("validate accepts an unsigned pending application", async () => {
+    mkdirSync(join(work, "registry", "new-vendor", "new-app"), { recursive: true });
+    writeFileSync(
+      join(work, "registry", "new-vendor", "new-app", "2.0.json"),
+      JSON.stringify({
+        vendor: "new-vendor",
+        application: "new-app",
+        version: "2.0",
+        badge_type: "free-saml-support",
+        status: "pending",
+        issued_at: "2026-12-05T00:00:00Z",
+        expires_at: "2027-12-05T00:00:00Z",
+        digital_signature: "",
+      }),
+    );
+    const r = await oac(["validate", "--registry", "registry", "--pub", pubPath], work);
+    expect(r.code, r.stderr).toBe(0);
+    rmSync(join(work, "registry", "new-vendor"), { recursive: true, force: true });
+  });
+
   it("rejects a non-positive --ttl-months", async () => {
     writeFileSync(
       join(work, "draft.json"),

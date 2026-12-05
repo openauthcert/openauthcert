@@ -32,7 +32,7 @@ trustworthy. An expired badge isn't an accusation; it simply means "due for rene
 ## How does automatic revocation work?
 
 If a certified badge declares live `checks` endpoints, a nightly probe re-tests them.
-Three **consecutive** failed runs open a public revocation PR that re-signs the badge
+Seven **consecutive** failed runs (a full week) open a public revocation PR that re-signs the badge
 as `revoked`. One blip never revokes anyone. Details in
 [Governance](/governance#staying-certified).
 

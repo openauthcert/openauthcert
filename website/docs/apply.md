@@ -16,20 +16,23 @@ uselessness, not behind an "enterprise" paywall.
 
 ## 2. Prepare the badge JSON
 
-Create a file at the canonical path:
+Fork the repository on GitHub, create a branch, and add one file at the canonical
+path:
 
 ```
 registry/badge-registry/<vendor>/<application>/<version>.json
 ```
 
 Include the required fields from the [specification](/spec#fields) with
-`status: "pending"` and an empty `digital_signature`. Strongly recommended:
+`status: "pending"` and an **empty** `digital_signature` (`""`) — applications are
+unsigned by design; only the Initiative signs. Strongly recommended:
 
 - `evidence_urls` — public docs, release notes or walkthroughs proving the claim;
 - `checks` — live endpoints (OIDC discovery, SAML metadata, LDAP host, docs page) so
   the [nightly probe](/governance#staying-certified) can keep your certification honest.
-  Products without publicly probeable endpoints (e.g. on-prem-only LDAP) may omit
-  `checks`; they then rely on the annual renewal review alone.
+  For cloud/SaaS products, reviewers will normally expect `checks` to be present;
+  products without publicly probeable endpoints (e.g. on-prem-only LDAP) may omit
+  them and then rely on the annual renewal review alone.
 
 ## 3. Add supporting evidence
 
@@ -38,18 +41,23 @@ attached to the application PR for reviewers.
 
 ## 4. Open a pull request
 
-Fork the repository, add your badge JSON on a branch, and open a PR. CI immediately
-validates the schema, the registry path and (once signed) the signature.
+Open the PR from your fork. CI (`validate-badges`) immediately checks the schema and
+the registry path. **A red check means the PR cannot merge** — the errors are listed
+in the CI log; push fixes to your branch and it re-runs. Nothing is closed
+automatically; abandoned applications are closed by maintainers after a while.
 
 ## 5. Review
 
-Maintainers verify the evidence, may ask questions on the PR, and can run
-interoperability tests. Update the badge JSON based on findings.
+Maintainers verify the evidence and discuss **in the PR's comment thread** — that's
+the "discussion": public questions and answers right on your pull request. Update the
+badge JSON based on findings.
 
-## 6. Signing & merge
+## 6. Certification (signing)
 
-On approval, a maintainer signs the payload with the Initiative key (setting
-`status: "certified"`, `issued_at`, and `expires_at` = issued + 12 months) and merges.
+On approval, a maintainer triggers the `sign-badge` workflow with your PR number.
+GitHub Actions — using the Initiative's key, which never leaves the repository's
+secret store — flips the badge to `certified`, stamps `issued_at` and
+`expires_at` (+12 months), signs it, and opens an auto-merging PR that closes yours.
 The site redeploys automatically; your badge appears in the [registry](/registry)
 within minutes.
 
@@ -59,7 +67,7 @@ within minutes.
   renewal PR (same process, new version or refreshed dates) before it expires; expired
   badges display as **expired** everywhere until renewed.
 - **Continuous compliance** — the nightly probe re-tests your `checks` endpoints. If
-  the certified feature disappears or moves behind a paywall for **3 consecutive probe
+  the certified feature disappears or moves behind a paywall for **7 consecutive probe
   runs**, the badge is automatically re-signed as **revoked** via a public PR.
 
 ## Show your badge

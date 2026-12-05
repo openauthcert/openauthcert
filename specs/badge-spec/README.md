@@ -29,6 +29,6 @@ The same implementation (`@openauthcert/core` → `canonicalize`) runs in Node a
 
 - `expires_at` is required and signed; a `certified` badge past it reads as **expired** without re-signing (like a TLS certificate). Default validity: **12 months**.
 - Revocation is explicit: `status: "revoked"` + `revoked_at`, re-signed by the Initiative.
-- A nightly probe re-tests each certified badge's `checks` endpoints; **3 consecutive failures** open an automatic revocation PR.
+- A nightly probe re-tests each certified badge's `checks` endpoints; **7 consecutive failures** (a full week) open an automatic revocation PR.
 
 Schema changes must preserve backward verification or bump the schema version.

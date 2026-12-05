@@ -24,7 +24,7 @@ jobs:
         run: pnpm --filter @openauthcert/cli... build
 
       # Restore the persistent failure counter from the evidence-data branch so
-      # the 3-strikes rule survives across nightly runs. The path matches what
+      # the 7-strikes rule survives across nightly runs. The path matches what
       # the publish step below commits.
       - name: Restore probe state
         run: |
@@ -39,7 +39,7 @@ jobs:
             --registry registry/badge-registry \
             --out registry/evidence \
             --state registry/evidence/probe-state.json \
-            --threshold 3
+            --threshold 7
 
       - name: Summarize
         run: |
@@ -58,7 +58,7 @@ jobs:
           git commit -m "evidence: $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "no evidence changes"
           git push -f origin evidence-data
 
-      # If any badge crossed the 3-failure threshold ON THIS RUN, re-sign it as
+      # If any badge crossed the 7-failure threshold ON THIS RUN, re-sign it as
       # revoked and open an auto-merging PR against main. The PR body goes
       # through --body-file: never inline multi-line strings in YAML here.
       - name: Open auto-revocation PR
@@ -84,7 +84,7 @@ jobs:
             path="registry/badge-registry/$slug.json"
             node packages/cli/dist/cli.js revoke "$path" \
               --seed-b64 "@$RUNNER_TEMP/seed.b64" \
-              --notes "Automated revocation: failed the compliance probe on 3 consecutive runs."
+              --notes "Automated revocation: failed the compliance probe on 7 consecutive runs."
             git add "$path"
           done < <(node -e "console.log(JSON.parse(require('fs').readFileSync('$RUNNER_TEMP/revoke-list.json','utf8')).join('\n'))")
           git config user.name "oac-bot"
@@ -92,7 +92,7 @@ jobs:
           git commit -m "Auto-revoke badges failing compliance" || { echo "nothing to revoke"; exit 0; }
           git push -u origin "auto-revoke/${{ github.run_id }}"
           {
-            echo "The nightly compliance probe found these badges non-compliant for 3 consecutive runs. They have been re-signed as revoked."
+            echo "The nightly compliance probe found these badges non-compliant for 7 consecutive runs. They have been re-signed as revoked."
             echo
             echo "This PR auto-merges once required checks pass."
             echo

@@ -105,8 +105,8 @@
     },
     "digital_signature": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9+/=]+$",
-      "description": "Base64 Ed25519 signature over the canonical payload (all fields except this one)."
+      "pattern": "^[A-Za-z0-9+/=]*$",
+      "description": "Base64 Ed25519 signature over the canonical payload (all fields except this one). May be empty only while the badge is pending or denied; the Initiative sets it at signing."
     }
   },
   "allOf": [
@@ -121,6 +121,23 @@
       },
       "then": {
         "required": ["revoked_at"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": ["certified", "revoked"]
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "digital_signature": {
+            "minLength": 4
+          }
+        }
       }
     }
   ]

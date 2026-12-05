@@ -18,7 +18,7 @@ Website: **[openauthcert.org](https://openauthcert.org)** · License: **Apache-2
 | `registry/` | The public registry: `badge-registry/<vendor>/<application>/<version>.json` (signed badges), `vendor-registry/vendors.json`, `evidence/` (probe output; history lives on the `evidence-data` branch). |
 | `specs/badge-spec/` | `schema-v2.json` (single schema source), `public.pem` (single public-key source), archived v1 schema. |
 | `website/` | VitePress site: docs, searchable registry, in-browser verifier, embeddable live status badges, contact + privacy pages. |
-| `.github/workflows/` | CI, registry validation, Pages deploy (nightly), nightly compliance probe with 3-strike auto-revocation, manual revocation. |
+| `.github/workflows/` | CI, registry validation, Pages deploy (nightly), nightly compliance probe with 7-strike auto-revocation, one-click certification signing (`sign-badge`), one-click key rotation with automatic registry re-signing (`rotate-key`), manual revocation. |
 
 Toolchain: **Node 22**, **pnpm** (versions shared via `catalog:` in `pnpm-workspace.yaml`), TypeScript 6, vitest 5. The engine packages carry their own `vite` so vitest 5 coexists with VitePress's vite 5. TypeScript 7 is deliberately deferred.
 
@@ -66,7 +66,7 @@ docker run -p 8080:8080 \
 1. **Signatures** — Ed25519 over canonical JSON (sorted keys, raw UTF-8, `digital_signature` excluded). The same `canonicalize` runs in Node and the browser, so a badge verifies identically in the CLI, CI, the server and the website.
 2. **Expiry** — `expires_at` is signed and required; a certified badge past it reads as **expired** everywhere, with no re-signing (like TLS). Default window: 12 months.
 3. **Nightly probe** — `probe-compliance.yml` re-tests each certified badge's `checks` endpoints (OIDC discovery, SAML metadata, LDAP TCP, docs paywall scan). Evidence + the per-badge failure counter are force-pushed to the `evidence-data` branch.
-4. **3-strike auto-revocation** — a badge failing **three consecutive runs** is re-signed as revoked on a branch, and an auto-merging PR is opened (`gh pr create --body-file` + `gh pr merge --auto`). One outage never revokes anyone; the threshold crossing fires exactly once.
+4. **7-strike auto-revocation** — a badge failing **seven consecutive runs** (a full week) is re-signed as revoked on a branch, and an auto-merging PR is opened (`gh pr create --body-file` + `gh pr merge --auto`). One outage never revokes anyone; the threshold crossing fires exactly once.
 5. **Live embeds** — status SVGs under `/badges/…` are regenerated on every deploy and nightly; the `embed.js` widget links them to the vendor's registry entry. A stale "certified" image cannot linger.
 
 ## Operations runbook
@@ -75,7 +75,7 @@ docker run -p 8080:8080 \
 
 | Secret | Used by | Purpose |
 |---|---|---|
-| `OAC_PRIVATE_KEY_B64` | `probe-compliance`, `revoke-on-fail` | Base64 raw 32-byte Ed25519 seed — **the trust root**. Without it, automated revocation logs a warning and skips signing. |
+| `OAC_PRIVATE_KEY_B64` | `sign-badge`, `rotate-key`, `probe-compliance`, `revoke-on-fail` | Base64 raw 32-byte Ed25519 seed — **the trust root**. Without it, automated revocation logs a warning and skips signing. |
 | `OAC_ADMIN_TOKEN` | badge server runtime only | Bearer token gating `/issue` and `/revoke`. |
 
 Set the seed (from `make keygen`, or the handover at the v2 launch):
@@ -92,13 +92,21 @@ The **public** key is committed at `specs/badge-spec/public.pem` and served at `
 2. **Branch protection on `main`** — require `ci` + `validate-badges`, and enable *"Require branches to be up to date before merging"* (prevents the overlapping-merge lockfile corruption that froze v1 CI for months).
 3. The contact form needs a Formspree form ID in `website/docs/.vitepress/theme/site-config.ts` (`FORMSPREE_FORM_ID`); until then it renders disabled with a visible notice.
 
-### Key rotation
+### Signing an application (maintainers)
 
-Run `make keygen`, replace `specs/badge-spec/public.pem`, re-sign every badge in the registry with the new seed (`make sign …`), update the `OAC_PRIVATE_KEY_B64` secret, and note the rotation on the website's trust page. The trust root was last rotated at the **v2 launch (2026-12)**; nothing signed before then verifies (by design — no real certifications existed).
+Review the application PR, then run the **`sign-badge`** workflow with its PR number. Actions flips the badge to `certified`, stamps the 12-month window, signs it with the secret seed and opens an auto-merging PR that closes the application. The seed never leaves GitHub's secret store — no local tooling needed.
+
+### Key rotation (one click, nothing goes invalid)
+
+1. `make keygen` locally → store the NEW seed: `gh secret set OAC_PRIVATE_KEY_B64 --body "<seed>"`.
+2. Run the **`rotate-key`** workflow (type `ROTATE` to confirm). It derives the matching `public.pem` from the secret and automatically **re-signs every signed badge in place** (statuses and dates untouched), validated and delivered through one auto-merging PR.
+3. Note the rotation on the website's trust page.
+
+The trust root was last rotated at the **v2 launch (2026-12)**; nothing signed before then verifies (by design — no real certifications existed).
 
 ### The `evidence-data` branch
 
-Probe output (dated evidence + `probe-state.json`) lives on the force-pushed `evidence-data` branch, keeping `main` clean. Deleting the branch is safe: the next probe run recreates it and the 3-strike counters restart from zero.
+Probe output (dated evidence + `probe-state.json`) lives on the force-pushed `evidence-data` branch, keeping `main` clean. Deleting the branch is safe: the next probe run recreates it and the 7-strike counters restart from zero.
 
 ## Applying for certification
 

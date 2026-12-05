@@ -1,6 +1,6 @@
 ---
 title: Governance
-description: How the OpenAuthCert Initiative reviews, signs, renews and revokes certifications — including the nightly compliance probe and the 3-strike automatic revocation.
+description: How the OpenAuthCert Initiative reviews, signs, renews and revokes certifications — including the nightly compliance probe and the 7-strike automatic revocation.
 ---
 
 # Governance
@@ -28,9 +28,12 @@ certificate lapses on its own.
 2. **Validation** — CI checks the registry path, the schema and, once present, the
    signature on every PR.
 3. **Review** — maintainers verify the evidence and discuss publicly on the PR.
-4. **Signing** — on approval, a maintainer signs the canonical payload with the
-   Initiative's Ed25519 key. Only maintainers hold the key; vendors never sign.
-5. **Publication** — merge to `main` redeploys the site and the registry.
+4. **Signing** — on approval, a maintainer triggers the `sign-badge` workflow, which
+   signs the canonical payload with the Initiative's Ed25519 key inside GitHub
+   Actions. The key lives only in the repository's secret store; it is never
+   downloaded, and vendors never sign.
+5. **Publication** — the signed badge lands on `main` through an auto-merging PR;
+   the site and the registry redeploy automatically.
 
 ## Staying certified
 
@@ -42,10 +45,10 @@ Certification is an ongoing commitment, enforced by three mechanisms:
    declared `checks` endpoints (OIDC discovery, SAML metadata, LDAP reachability, docs
    paywall scan). Dated evidence is recorded publicly on the repository's
    `evidence-data` branch.
-3. **Automatic revocation after 3 strikes** — a per-badge failure counter persists
-   across runs. If a certified badge fails its checks on **three consecutive probe
+3. **Automatic revocation after 7 strikes** — a per-badge failure counter persists
+   across runs. If a certified badge fails its checks on **seven consecutive probe
    runs**, the probe re-signs it as `revoked` and opens a public pull request that
-   merges once CI passes. The 3-strike gate prevents a transient outage from revoking
+   merges once CI passes. The 7-strike gate (a full week) gives a vendor ample time to fix an outage before it can revoke
    a legitimate certification.
 
 ## Revocation triggers
@@ -64,10 +67,15 @@ the registry — the history is the point.
 ## Key custody
 
 The Initiative's Ed25519 private seed exists only as a repository secret used by the
-automated revocation workflow and in maintainers' offline custody. The public key is
-committed at `specs/badge-spec/public.pem` and served at
-<a href="/public_key.pem"><code>/public_key.pem</code></a>. A key rotation re-signs
-the registry and is announced in the changelog and on the [trust](/trust) page.
+signing and revocation workflows, plus maintainers' offline custody. The public key
+is committed at `specs/badge-spec/public.pem` and served at
+<a href="/public_key.pem"><code>/public_key.pem</code></a>.
+
+**Rotation never invalidates the registry.** Rotating the trust root is a routine,
+one-click operation: after the new seed is stored as the repository secret, the
+`rotate-key` workflow derives the matching public key and automatically **re-signs
+every signed badge** in place — statuses and dates untouched — through a single
+reviewable PR. Rotations are noted on the [trust](/trust) page.
 
 ## Policy changes
 

@@ -77,6 +77,9 @@ signed JSON in the repository — the canonical, verifiable artifact:
 }
 ```
 
+Key rotations are routine: the `rotate-key` workflow re-signs the whole registry
+automatically, so a rotation never leaves valid certifications unverifiable.
+
 ## Trust root history
 
 - **2026-12 — v2 launch.** The Ed25519 trust root was rotated with the v2 relaunch of

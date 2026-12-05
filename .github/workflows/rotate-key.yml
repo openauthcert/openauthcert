@@ -1,0 +1,98 @@
+name: rotate-key
+
+# One-click trust-root rotation. Procedure:
+#   1. Locally: `make keygen` → store the NEW seed as the OAC_PRIVATE_KEY_B64
+#      repository secret (gh secret set OAC_PRIVATE_KEY_B64 --body "<seed>").
+#   2. Run this workflow. It derives the matching public.pem FROM THE SECRET
+#      (the two can never drift), re-signs EVERY signed badge in the registry
+#      with the new key, validates, and opens an auto-merging PR.
+# Nothing becomes "invalid": certified and revoked badges are re-signed in
+# place with their dates and statuses untouched.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type ROTATE to confirm (re-signs the whole registry)'
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Build core + CLI
+        run: pnpm --filter @openauthcert/cli... build
+
+      - name: Derive public key, re-sign the registry, open PR
+        env:
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          OAC_PRIVATE_KEY_B64: ${{ secrets.OAC_PRIVATE_KEY_B64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$CONFIRM" != "ROTATE" ]; then
+            echo "::error::confirmation input must be exactly ROTATE"; exit 1
+          fi
+          if [ -z "$OAC_PRIVATE_KEY_B64" ]; then
+            echo "::error::OAC_PRIVATE_KEY_B64 secret is not configured"; exit 1
+          fi
+          printf '%s' "$OAC_PRIVATE_KEY_B64" > "$RUNNER_TEMP/seed.b64"
+
+          branch="rotate-key/${{ github.run_id }}"
+          git checkout -B "$branch" origin/main
+
+          # The public key is DERIVED from the secret seed — no drift possible.
+          node --input-type=module -e "
+            import { privateKeyFromSeedB64, publicPemFromPrivate } from './packages/core/dist/index.js';
+            import { readFileSync, writeFileSync } from 'node:fs';
+            const seed = readFileSync(process.env.RUNNER_TEMP + '/seed.b64', 'utf8');
+            writeFileSync('specs/badge-spec/public.pem', publicPemFromPrivate(privateKeyFromSeedB64(seed)));
+            console.log('public.pem derived from the new seed');
+          "
+          git add specs/badge-spec/public.pem
+
+          # Re-sign every SIGNED badge (pending/denied applications stay unsigned).
+          count=0
+          while IFS= read -r f; do
+            signed=$(node -e "
+              const b = JSON.parse(require('fs').readFileSync('$f','utf8'));
+              process.stdout.write(b.digital_signature ? 'yes' : 'no');
+            ")
+            if [ "$signed" = "yes" ]; then
+              node packages/cli/dist/cli.js sign "$f" --seed-b64 "@$RUNNER_TEMP/seed.b64"
+              git add "$f"
+              count=$((count + 1))
+            fi
+          done < <(find registry/badge-registry -name '*.json' -type f | sort)
+          echo "re-signed $count badge(s)"
+
+          node packages/cli/dist/cli.js validate --pub specs/badge-spec/public.pem
+
+          git config user.name "oac-bot"
+          git config user.email "bot@openauthcert.org"
+          git commit -m "Rotate trust root: new public key + registry re-signed"
+          git push -u origin "$branch"
+          {
+            echo "Trust-root rotation."
+            echo
+            echo "- \`specs/badge-spec/public.pem\` replaced (derived from the new OAC_PRIVATE_KEY_B64 secret)."
+            echo "- $count signed badge(s) re-signed in place — statuses and dates untouched, nothing becomes invalid."
+            echo "- Remember to note the rotation on the website's Trust page."
+            echo
+            echo "This PR auto-merges once required checks pass."
+          } > "$RUNNER_TEMP/pr-body.md"
+          pr_url=$(gh pr create --base main --head "$branch" \
+            --title "Rotate trust root + re-sign registry" \
+            --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "opened $pr_url"
+          gh pr merge --auto --squash "$pr_url" \
+            || echo "::warning::could not enable auto-merge (is 'Allow auto-merge' enabled?); PR left open"

@@ -1,0 +1,106 @@
+name: sign-badge
+
+# Maintainer-only certification signing, entirely inside GitHub Actions.
+# After reviewing an application PR, a maintainer runs this workflow with the
+# PR number. It pulls ONLY the registry changes from that PR, flips pending
+# badges to certified, signs them with the OAC_PRIVATE_KEY_B64 secret, and
+# opens an auto-merging PR. The seed never leaves GitHub's secret store.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Application PR number to certify'
+        required: true
+      ttl_months:
+        description: 'Validity window in months (default 12)'
+        required: false
+        default: '12'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # full history: the PR diff below needs a merge base
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Build core + CLI
+        run: pnpm --filter @openauthcert/cli... build
+
+      - name: Certify, sign, and open an auto-merging PR
+        env:
+          PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          TTL_MONTHS: ${{ github.event.inputs.ttl_months }}
+          OAC_PRIVATE_KEY_B64: ${{ secrets.OAC_PRIVATE_KEY_B64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! printf '%s' "$PR_NUMBER" | grep -Eq '^[0-9]+$'; then
+            echo "::error::pr_number must be numeric"; exit 1
+          fi
+          if ! printf '%s' "$TTL_MONTHS" | grep -Eq '^[0-9]+$' || [ "$TTL_MONTHS" -lt 1 ]; then
+            echo "::error::ttl_months must be a positive integer"; exit 1
+          fi
+          if [ -z "$OAC_PRIVATE_KEY_B64" ]; then
+            echo "::error::OAC_PRIVATE_KEY_B64 secret is not configured"; exit 1
+          fi
+
+          # Fetch the application PR head (works for fork PRs too).
+          git fetch origin "pull/$PR_NUMBER/head:application"
+          mapfile -t FILES < <(git diff --name-only --diff-filter=ACMR origin/main...application -- 'registry/badge-registry/**/*.json')
+          if [ "${#FILES[@]}" = "0" ]; then
+            echo "::error::PR #$PR_NUMBER changes no badge files under registry/badge-registry"; exit 1
+          fi
+
+          branch="certify/pr-$PR_NUMBER-${{ github.run_id }}"
+          git checkout -B "$branch" origin/main
+          # Take ONLY the badge files from the application (never workflows/code).
+          git checkout application -- "${FILES[@]}"
+
+          printf '%s' "$OAC_PRIVATE_KEY_B64" > "$RUNNER_TEMP/seed.b64"
+          now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for f in "${FILES[@]}"; do
+            # Flip to certified, stamp issuance, clear any stale signature.
+            node -e "
+              const fs = require('fs');
+              const b = JSON.parse(fs.readFileSync('$f', 'utf8'));
+              b.status = 'certified';
+              b.issued_at = '$now';
+              delete b.expires_at;
+              b.digital_signature = '';
+              fs.writeFileSync('$f', JSON.stringify(b, null, 2) + '\n');
+            "
+            node packages/cli/dist/cli.js sign "$f" \
+              --seed-b64 "@$RUNNER_TEMP/seed.b64" --ttl-months "$TTL_MONTHS"
+            git add "$f"
+          done
+
+          node packages/cli/dist/cli.js validate --pub specs/badge-spec/public.pem
+
+          git config user.name "oac-bot"
+          git config user.email "bot@openauthcert.org"
+          git commit -m "Certify application from PR #$PR_NUMBER"
+          git push -u origin "$branch"
+          {
+            echo "Certification of the application in #$PR_NUMBER, reviewed and approved by a maintainer."
+            echo
+            echo "Signed badge files:"
+            for f in "${FILES[@]}"; do echo "- \`$f\`"; done
+            echo
+            echo "This PR auto-merges once required checks pass. Closes #$PR_NUMBER."
+          } > "$RUNNER_TEMP/pr-body.md"
+          pr_url=$(gh pr create --base main --head "$branch" \
+            --title "Certify: application PR #$PR_NUMBER" \
+            --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "opened $pr_url"
+          gh pr merge --auto --squash "$pr_url" \
+            || echo "::warning::could not enable auto-merge (is 'Allow auto-merge' enabled?); PR left open"
+          gh pr comment "$PR_NUMBER" --body "✅ Approved and signed — the certified badge lands via $pr_url. Thank you!"

@@ -38,7 +38,7 @@ open-identity support**. The machine-readable schema is published at
 | `evidence_urls` | — | Public evidence supporting the claim. |
 | `checks` | — | Live endpoints for the [nightly probe](/governance#staying-certified): `oidc_discovery`, `saml_metadata`, `ldap` (`host[:port]`), `docs`. Omit for products without publicly probeable endpoints. |
 | `notes` | — | Reviewer or lifecycle notes. |
-| `digital_signature` | ✔ | Base64 Ed25519 signature over the canonical payload. |
+| `digital_signature` | ✔ | Base64 Ed25519 signature over the canonical payload. Empty (`""`) is allowed only while `pending`/`denied`; the Initiative sets it at signing. |
 
 ## Canonicalization & signing
 
@@ -64,7 +64,7 @@ hold the signing key — see [Governance](/governance).
   Renewal is a fresh review ([apply](/apply)).
 - **Revocation is explicit**: the Initiative re-signs the badge with
   `status: "revoked"` + `revoked_at`, manually or automatically after
-  **3 consecutive** nightly probe failures.
+  **7 consecutive** nightly probe failures (a full week).
 
 ## Registry layout
 

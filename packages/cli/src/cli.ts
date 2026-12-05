@@ -132,7 +132,12 @@ function cmdValidate(values: Record<string, unknown>): void {
     if (pathErr) problems.push(`${entry.rel}: ${pathErr}`);
     const errors = schemaErrors(entry.badge);
     for (const e of errors) problems.push(`${entry.rel}: schema ${e}`);
-    if (errors.length === 0 && !verifyBadge(entry.badge, pub)) {
+    // Applications may sit unsigned while pending/denied; everything the
+    // Initiative asserts (certified/revoked) must carry a valid signature.
+    const unsignedAllowed =
+      (entry.badge.status === "pending" || entry.badge.status === "denied") &&
+      !entry.badge.digital_signature;
+    if (errors.length === 0 && !unsignedAllowed && !verifyBadge(entry.badge, pub)) {
       problems.push(`${entry.rel}: signature invalid`);
     }
   }

@@ -56,6 +56,22 @@ describe("badge schema v2", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("allows an unsigned badge only while pending or denied", () => {
+    expect(schemaErrors({ ...valid, status: "pending", digital_signature: "" })).toEqual([]);
+    expect(schemaErrors({ ...valid, status: "denied", digital_signature: "" })).toEqual([]);
+    expect(
+      schemaErrors({ ...valid, status: "certified", digital_signature: "" }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      schemaErrors({
+        ...valid,
+        status: "revoked",
+        revoked_at: "2026-12-05T00:00:00Z",
+        digital_signature: "",
+      }).length,
+    ).toBeGreaterThan(0);
+  });
+
   it("rejects a bad ldap endpoint and a bad signature alphabet", () => {
     expect(
       schemaErrors({ ...valid, checks: { ldap: "ldap://host:389" } }).length,

@@ -21,7 +21,8 @@ import { dirname, join } from "node:path";
 import { effectiveStatus, type Badge } from "@openauthcert/core";
 import { walkRegistry } from "./registry.js";
 
-export const DEFAULT_REVOKE_THRESHOLD = 3;
+/** A full week of consecutive nightly failures before automatic revocation. */
+export const DEFAULT_REVOKE_THRESHOLD = 7;
 
 export interface CheckResult {
   name: string;
