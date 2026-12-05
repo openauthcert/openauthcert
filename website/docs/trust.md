@@ -5,6 +5,10 @@ description: What an OpenAuthCert signature proves, what it doesn't, and how aut
 
 # Trust model
 
+<script setup lang="ts">
+import KeyHistory from './.vitepress/theme/components/KeyHistory.vue'
+</script>
+
 OpenAuthCert badges are portable proof objects: vendors embed them, customers verify
 them offline, and the community audits every change in the public registry.
 
@@ -82,6 +86,22 @@ automatically, so a rotation never leaves valid certifications unverifiable.
 
 ## Trust root history
 
-- **2026-12 — v2 launch.** The Ed25519 trust root was rotated with the v2 relaunch of
-  the project. Badges signed before this date are no longer verifiable; none were real
-  certifications (the registry held only the documentation example).
+Every rotation of the Initiative's signing key is recorded in
+[`specs/badge-spec/key-history.json`](https://github.com/openauthcert/openauthcert/blob/main/specs/badge-spec/key-history.json)
+— appended automatically by the `rotate-key` workflow, in the same reviewable PR that
+re-signs the registry — and rendered here from that file, so anyone can tell at a
+glance whether, and when, the key has changed:
+
+<KeyHistory />
+
+To check that the key you downloaded is the current one, compare its fingerprint
+against the table:
+
+```bash
+openssl pkey -pubin -in public_key.pem -outform DER | openssl dgst -sha256 -c
+```
+
+Retired public keys are archived under
+[`specs/badge-spec/archive/`](https://github.com/openauthcert/openauthcert/tree/main/specs/badge-spec/archive)
+for the historical record. Verification always uses the current key: every rotation
+re-signs the whole registry in the same PR.

@@ -160,6 +160,73 @@ describe("oac CLI integration", () => {
     rmSync(join(work, "registry", "new-vendor"), { recursive: true, force: true });
   });
 
+  it("renew extends a probe-vouched badge by 12 months and re-signs it", async () => {
+    const DAY = 86_400_000;
+    const oldExpiry = new Date(Date.now() + 15 * DAY).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const rel = join("registry", "renew-vendor", "sso", "1.0.0.json");
+    mkdirSync(join(work, "registry", "renew-vendor", "sso"), { recursive: true });
+    writeFileSync(
+      join(work, rel),
+      JSON.stringify({
+        vendor: "renew-vendor",
+        application: "sso",
+        version: "1.0.0",
+        badge_type: "free-oidc-support",
+        status: "certified",
+        issued_at: new Date(Date.now() - 350 * DAY).toISOString().replace(/\.\d{3}Z$/, "Z"),
+        expires_at: oldExpiry,
+        checks: { oidc_discovery: "https://sso.example.org/.well-known/openid-configuration" },
+        digital_signature: "",
+      }),
+    );
+    const signed = await oac(["sign", rel, "--seed-b64", `@${seedPath}`], work);
+    expect(signed.code, signed.stderr).toBe(0);
+
+    const statePath = join(work, "probe-state.json");
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        "renew-vendor/sso/1.0.0": {
+          consecutiveFailures: 0,
+          lastResult: "pass",
+          lastChecked: new Date().toISOString(),
+        },
+      }),
+    );
+
+    const dry = await oac(
+      ["renew", "--registry", "registry", "--state", statePath, "--dry-run"],
+      work,
+    );
+    expect(dry.code, dry.stderr).toBe(0);
+    expect(dry.stdout).toContain("WOULD RENEW renew-vendor/sso/1.0.0");
+
+    const real = await oac(
+      ["renew", "--registry", "registry", "--state", statePath, "--seed-b64", `@${seedPath}`],
+      work,
+    );
+    expect(real.code, real.stderr).toBe(0);
+    expect(real.stdout).toContain("renewed 1 badge(s)");
+
+    const badge = JSON.parse(readFileSync(join(work, rel), "utf8"));
+    // Extended from the OLD expiry, one TTL (12 months) later; issuance untouched.
+    const o = new Date(oldExpiry);
+    expect(new Date(badge.expires_at).getUTCFullYear()).toBe(o.getUTCFullYear() + 1);
+    expect(badge.status).toBe("certified");
+
+    const verify = await oac(["verify", rel, "--pub", pubPath], work);
+    expect(verify.code).toBe(0);
+
+    // A second run finds nothing: the expiry has moved out of the window.
+    const again = await oac(
+      ["renew", "--registry", "registry", "--state", statePath, "--dry-run"],
+      work,
+    );
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain("no badges are due");
+    rmSync(join(work, "registry", "renew-vendor"), { recursive: true, force: true });
+  });
+
   it("rejects a non-positive --ttl-months", async () => {
     writeFileSync(
       join(work, "draft.json"),

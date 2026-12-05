@@ -18,7 +18,7 @@ Website: **[openauthcert.org](https://openauthcert.org)** · License: **Apache-2
 | `registry/` | The public registry: `badge-registry/<vendor>/<application>/<version>.json` (signed badges), `vendor-registry/vendors.json`, `evidence/` (probe output; history lives on the `evidence-data` branch). |
 | `specs/badge-spec/` | `schema-v2.json` (single schema source), `public.pem` (single public-key source), archived v1 schema. |
 | `website/` | VitePress site: docs, searchable registry, in-browser verifier, embeddable live status badges, contact + privacy pages. |
-| `.github/workflows/` | CI, registry validation, Pages deploy (nightly), nightly compliance probe with 7-strike auto-revocation, one-click certification signing (`sign-badge`), one-click key rotation with automatic registry re-signing (`rotate-key`), manual revocation. |
+| `.github/workflows/` | CI, registry validation, Pages deploy (nightly), nightly compliance probe with 7-strike auto-revocation, one-click certification signing (`sign-badge`), weekly probe-backed auto-renewal (`renew-badges`), one-click key rotation with automatic registry re-signing (`rotate-key`), manual revocation. |
 
 Toolchain: **Node 22**, **pnpm** (versions shared via `catalog:` in `pnpm-workspace.yaml`), TypeScript 6, vitest 5. The engine packages carry their own `vite` so vitest 5 coexists with VitePress's vite 5. TypeScript 7 is deliberately deferred.
 
@@ -67,7 +67,8 @@ docker run -p 8080:8080 \
 2. **Expiry** — `expires_at` is signed and required; a certified badge past it reads as **expired** everywhere, with no re-signing (like TLS). Default window: 12 months.
 3. **Nightly probe** — `probe-compliance.yml` re-tests each certified badge's `checks` endpoints (OIDC discovery, SAML metadata, LDAP TCP, docs paywall scan). Evidence + the per-badge failure counter are force-pushed to the `evidence-data` branch.
 4. **7-strike auto-revocation** — a badge failing **seven consecutive runs** (a full week) is re-signed as revoked on a branch, and an auto-merging PR is opened (`gh pr create --body-file` + `gh pr merge --auto`). One outage never revokes anyone; the threshold crossing fires exactly once.
-5. **Live embeds** — status SVGs under `/badges/…` are regenerated on every deploy and nightly; the `embed.js` widget links them to the vendor's registry entry. A stale "certified" image cannot linger.
+5. **Probe-backed auto-renewal** — `renew-badges.yml` (weekly) re-signs certified badges for another 12 months when their declared `checks` have a clean probe record and the expiry is within 30 days (or lapsed less than 30 days ago — the grace window). The probe's nightly re-verification stands in for the annual review; badges without `checks` renew through a manual review PR.
+6. **Live embeds** — status SVGs under `/badges/…` are regenerated on every deploy and nightly; the `embed.js` widget links them to the vendor's registry entry. A stale "certified" image cannot linger.
 
 ## Operations runbook
 
@@ -75,7 +76,7 @@ docker run -p 8080:8080 \
 
 | Secret | Used by | Purpose |
 |---|---|---|
-| `OAC_PRIVATE_KEY_B64` | `sign-badge`, `rotate-key`, `probe-compliance`, `revoke-on-fail` | Base64 raw 32-byte Ed25519 seed — **the trust root**. Without it, automated revocation logs a warning and skips signing. |
+| `OAC_PRIVATE_KEY_B64` | `sign-badge`, `renew-badges`, `rotate-key`, `probe-compliance`, `revoke-on-fail` | Base64 raw 32-byte Ed25519 seed — **the trust root**. Without it, automated revocation/renewal log a warning and skip signing. |
 | `OAC_ADMIN_TOKEN` | badge server runtime only | Bearer token gating `/issue` and `/revoke`. |
 
 Set the seed (from `make keygen`, or the handover at the v2 launch):
@@ -99,8 +100,7 @@ Review the application PR, then run the **`sign-badge`** workflow with its PR nu
 ### Key rotation (one click, nothing goes invalid)
 
 1. `make keygen` locally → store the NEW seed: `gh secret set OAC_PRIVATE_KEY_B64 --body "<seed>"`.
-2. Run the **`rotate-key`** workflow (type `ROTATE` to confirm). It derives the matching `public.pem` from the secret and automatically **re-signs every signed badge in place** (statuses and dates untouched), validated and delivered through one auto-merging PR.
-3. Note the rotation on the website's trust page.
+2. Run the **`rotate-key`** workflow (type `ROTATE` to confirm). It derives the matching `public.pem` from the secret, automatically **re-signs every signed badge in place** (statuses and dates untouched), archives the retired key under `specs/badge-spec/archive/` and appends the rotation to the public log `specs/badge-spec/key-history.json` — all validated and delivered through one auto-merging PR. The trust page renders the log, so rotations are publicly visible with no extra step.
 
 The trust root was last rotated at the **v2 launch (2026-12)**; nothing signed before then verifies (by design — no real certifications existed).
 

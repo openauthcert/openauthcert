@@ -63,9 +63,19 @@ within minutes.
 
 ## Keeping your certification
 
-- **Renewal** — certification lapses 12 months after issuance (`expires_at`). Open a
-  renewal PR (same process, new version or refreshed dates) before it expires; expired
-  badges display as **expired** everywhere until renewed.
+- **Automatic renewal (badges with `checks`)** — if your badge declares live `checks`
+  and its nightly probe record is clean, renewal needs **no action from anyone**: from
+  30 days before expiry (and up to 30 days after, as a grace window) the weekly
+  `renew-badges` workflow re-signs it for another 12 months, extending from the old
+  expiry date. The probe has already re-verified the certified behaviour every night —
+  that *is* the review.
+- **Manual renewal (badges without `checks`)** — open a renewal PR (same process as
+  applying) before expiry. Nothing the probe can vouch for means a human review each
+  year.
+- **If it expires anyway** — the badge displays as **expired** everywhere (registry,
+  embedded SVG, `/verify`) until renewed; nothing is deleted, and renewal is the same
+  process at any later date. Inside the 30-day grace window a clean probe record still
+  renews it automatically.
 - **Continuous compliance** — the nightly probe re-tests your `checks` endpoints. If
   the certified feature disappears or moves behind a paywall for **7 consecutive probe
   runs**, the badge is automatically re-signed as **revoked** via a public PR.

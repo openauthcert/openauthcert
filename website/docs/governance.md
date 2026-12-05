@@ -40,7 +40,11 @@ certificate lapses on its own.
 Certification is an ongoing commitment, enforced by three mechanisms:
 
 1. **Expiry/renewal** — every badge carries a signed `expires_at`, 12 months after
-   issuance. Renewal is a fresh review.
+   issuance. For badges with declared `checks` and a clean probe record, renewal is
+   **automatic**: the weekly `renew-badges` workflow re-signs them from 30 days before
+   expiry up to a 30-day post-expiry grace window — the probe's nightly re-verification
+   stands in for the annual review. Badges without `checks` renew through a fresh
+   review PR.
 2. **Nightly compliance probe** — a scheduled job re-tests each certified badge's
    declared `checks` endpoints (OIDC discovery, SAML metadata, LDAP reachability, docs
    paywall scan). Dated evidence is recorded publicly on the repository's
@@ -75,7 +79,10 @@ is committed at `specs/badge-spec/public.pem` and served at
 one-click operation: after the new seed is stored as the repository secret, the
 `rotate-key` workflow derives the matching public key and automatically **re-signs
 every signed badge** in place — statuses and dates untouched — through a single
-reviewable PR. Rotations are noted on the [trust](/trust) page.
+reviewable PR. Every rotation is recorded automatically in the public log
+`specs/badge-spec/key-history.json` (rendered on the [trust](/trust) page), and the
+retired key is archived under `specs/badge-spec/archive/`, so anyone can see whether
+and when the trust root changed.
 
 ## Policy changes
 

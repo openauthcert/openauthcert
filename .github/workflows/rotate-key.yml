@@ -50,6 +50,11 @@ jobs:
           branch="rotate-key/${{ github.run_id }}"
           git checkout -B "$branch" origin/main
 
+          # Archive the outgoing key for the public historical record.
+          cp specs/badge-spec/public.pem \
+            "specs/badge-spec/archive/public-retired-$(date -u +%Y%m%d).pem"
+          git add specs/badge-spec/archive
+
           # The public key is DERIVED from the secret seed — no drift possible.
           node --input-type=module -e "
             import { privateKeyFromSeedB64, publicPemFromPrivate } from './packages/core/dist/index.js';
@@ -59,6 +64,26 @@ jobs:
             console.log('public.pem derived from the new seed');
           "
           git add specs/badge-spec/public.pem
+
+          # Append the new key's fingerprint to the public rotation log; the
+          # trust page renders this file, so the rotation is visible to everyone.
+          node --input-type=module -e "
+            import { createHash } from 'node:crypto';
+            import { readFileSync, writeFileSync } from 'node:fs';
+            const pem = readFileSync('specs/badge-spec/public.pem', 'utf8');
+            const der = Buffer.from(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64');
+            const fp = createHash('sha256').update(der).digest('hex').match(/.{2}/g).join(':');
+            const path = 'specs/badge-spec/key-history.json';
+            const hist = JSON.parse(readFileSync(path, 'utf8'));
+            hist.push({
+              rotated_at: new Date().toISOString().slice(0, 19) + 'Z',
+              public_key_sha256: fp,
+              note: 'Routine rotation via the rotate-key workflow; the whole registry was re-signed in the same PR.',
+            });
+            writeFileSync(path, JSON.stringify(hist, null, 2) + '\n');
+            console.log('key-history: appended ' + fp);
+          "
+          git add specs/badge-spec/key-history.json
 
           # Re-sign every SIGNED badge (pending/denied applications stay unsigned).
           count=0
@@ -86,7 +111,7 @@ jobs:
             echo
             echo "- \`specs/badge-spec/public.pem\` replaced (derived from the new OAC_PRIVATE_KEY_B64 secret)."
             echo "- $count signed badge(s) re-signed in place — statuses and dates untouched, nothing becomes invalid."
-            echo "- Remember to note the rotation on the website's Trust page."
+            echo "- Rotation appended to \`specs/badge-spec/key-history.json\` (shown on the trust page) and the retired key archived under \`specs/badge-spec/archive/\`."
             echo
             echo "This PR auto-merges once required checks pass."
           } > "$RUNNER_TEMP/pr-body.md"

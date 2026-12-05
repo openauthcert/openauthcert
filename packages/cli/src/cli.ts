@@ -14,6 +14,11 @@
  *   probe [--registry <dir>] [--out <dir>] [--state <f>] [--threshold <n>]
  *                                           Re-test live compliance; write dated
  *                                           evidence + revoke-list.json.
+ *   renew --seed-b64 <v> [--registry <dir>] [--state <f>] [--window-days <n>]
+ *         [--grace-days <n>] [--ttl-months <n>] [--dry-run]
+ *                                           Auto-renew certified badges whose
+ *                                           nightly probe record is clean and
+ *                                           whose expiry is inside the window.
  *
  * `--seed-b64` and `--pub` accept a literal value, a bare path to an existing
  * file, or `@path`.
@@ -34,7 +39,12 @@ import {
   type Badge,
 } from "@openauthcert/core";
 import { walkRegistry, pathConsistencyError } from "./registry.js";
-import { runProbe, DEFAULT_REVOKE_THRESHOLD } from "./probe.js";
+import { runProbe, DEFAULT_REVOKE_THRESHOLD, type ProbeState } from "./probe.js";
+import {
+  renewCandidates,
+  DEFAULT_RENEW_WINDOW_DAYS,
+  DEFAULT_RENEW_GRACE_DAYS,
+} from "./renew.js";
 
 function fail(message: string): never {
   console.error(`error: ${message}`);
@@ -201,6 +211,67 @@ async function cmdProbe(values: Record<string, unknown>): Promise<void> {
   }
 }
 
+/**
+ * Auto-renew certified badges the nightly probe can vouch for: clean passing
+ * record, declared checks, expiry inside [-grace, +window] days. Extends
+ * `expires_at` by the TTL from the old expiry and re-signs in place.
+ */
+function cmdRenew(values: Record<string, unknown>): void {
+  const registry =
+    (values["registry"] as string | undefined) ?? "registry/badge-registry";
+  const statePath =
+    (values["state"] as string | undefined) ?? "registry/evidence/probe-state.json";
+  const windowDays = parsePositiveInt(
+    values["window-days"],
+    "--window-days",
+    DEFAULT_RENEW_WINDOW_DAYS,
+  );
+  const graceDays = parsePositiveInt(
+    values["grace-days"],
+    "--grace-days",
+    DEFAULT_RENEW_GRACE_DAYS,
+  );
+  const ttl = parsePositiveInt(
+    values["ttl-months"],
+    "--ttl-months",
+    DEFAULT_VALIDITY_MONTHS,
+  );
+  const dryRun = values["dry-run"] === true;
+
+  if (!existsSync(registry)) fail(`registry directory not found: ${registry}`);
+  const state: ProbeState = existsSync(statePath)
+    ? (JSON.parse(readFileSync(statePath, "utf8")) as ProbeState)
+    : {};
+
+  const candidates = renewCandidates(registry, state, { windowDays, graceDays });
+  if (candidates.length === 0) {
+    console.log("no badges are due for probe-backed renewal");
+    return;
+  }
+  if (dryRun) {
+    for (const c of candidates) {
+      console.log(`WOULD RENEW ${c.slug} (${c.reason}; expires ${c.expires_at})`);
+    }
+    return;
+  }
+
+  const seed = values["seed-b64"];
+  if (typeof seed !== "string") fail("renew requires --seed-b64 <value|@file>");
+  const priv = privateKeyFromSeedB64(resolveValue(seed));
+
+  for (const c of candidates) {
+    const badge = readBadge(c.file);
+    // Extend from the OLD expiry: early renewal loses nothing, grace grants nothing.
+    badge.expires_at = addMonthsIso(c.expires_at, ttl);
+    const errors = schemaErrors({ ...badge, digital_signature: "AA==" });
+    if (errors.length) fail(`${c.slug} fails schema:\n  ${errors.join("\n  ")}`);
+    badge.digital_signature = signBadge(badge, priv);
+    writeBadge(c.file, badge);
+    console.log(`renewed ${c.slug} (${c.reason}) -> expires ${badge.expires_at}`);
+  }
+  console.log(`renewed ${candidates.length} badge(s)`);
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { values, positionals } = parseArgs({
@@ -215,6 +286,9 @@ async function main(): Promise<void> {
       state: { type: "string" },
       threshold: { type: "string" },
       "ttl-months": { type: "string" },
+      "window-days": { type: "string" },
+      "grace-days": { type: "string" },
+      "dry-run": { type: "boolean" },
     },
   });
 
@@ -231,6 +305,8 @@ async function main(): Promise<void> {
       return cmdRevoke(positionals, values);
     case "probe":
       return cmdProbe(values);
+    case "renew":
+      return cmdRenew(values);
     default:
       fail(`unknown command "${command ?? ""}". See the header of cli.ts for usage.`);
   }

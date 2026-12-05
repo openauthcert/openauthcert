@@ -61,7 +61,8 @@ hold the signing key — see [Governance](/governance).
 
 - **Expiry is intrinsic** (like a TLS certificate): a `certified` badge past its
   `expires_at` is treated as **expired** by every verifier, with no re-signing.
-  Renewal is a fresh review ([apply](/apply)).
+  Renewal is automatic for badges whose declared `checks` carry a clean nightly-probe
+  record, and a fresh review for the rest ([apply](/apply#keeping-your-certification)).
 - **Revocation is explicit**: the Initiative re-signs the badge with
   `status: "revoked"` + `revoked_at`, manually or automatically after
   **7 consecutive** nightly probe failures (a full week).
