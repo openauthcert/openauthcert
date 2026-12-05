@@ -1,65 +1,58 @@
-# Open Authentication Certification Initiative (OpenAuthCert)
+# OpenAuthCert
 
-**Public certification framework ensuring free, open, and paywall-free SSO/IdP support (LDAP, OIDC, SAML).**
-Specifications, a signed registry, tooling, a verification server, and a documentation + search website — one TypeScript monorepo.
+**Signed, verifiable certifications that identity essentials — LDAP, OIDC, SAML — stay free and out from behind enterprise paywalls.**
 
----
+OpenAuthCert certifies that software products offer **open-identity support in their free tier**. Each certification (badge) is an Ed25519-signed JSON document in this repository's public registry, verifiable offline against the Initiative's public key — and re-checked nightly against the vendor's live endpoints.
 
-## Overview
-OpenAuthCert certifies that software projects provide **open identity support** without hiding it behind enterprise paywalls.
-Each certification (badge) is an Ed25519-signed JSON document stored in this repository and verifiable with the Initiative's public key.
-
-### Monorepo layout
-- **`packages/core`** — `@openauthcert/core`: shared canonicalization, Ed25519 sign/verify, badge types, and JSON Schema validation. The pure `canonicalize` is also exported for the browser via `@openauthcert/core/browser`, so the CLI, server, CI, and the website's verifier all produce byte-identical signed bytes.
-- **`packages/cli`** — the `oac` command line: `keygen`, `sign`, `verify`, `validate`, `revoke`, `probe`.
-- **`packages/server`** — Fastify badge server (`/issue`, `/revoke`, `/verify`, `/badges`), deployed separately (Docker), not on Pages.
-- **`registry/`** — the public registry. Badges live at `badge-registry/<vendor>/<application>/<version>.json`.
-- **`specs/badge-spec`** — `schema-v1.json` (single schema source) and `public.pem` (single public-key source of truth).
-- **`website/`** — VitePress site (GitHub Pages, openauthcert.org): documentation plus client-side vendor/certification search and an in-browser badge verifier.
+Website: **[openauthcert.org](https://openauthcert.org)** · License: **Apache-2.0**
 
 ---
 
-## Badge Types
-| Badge | Meaning |
-|--------|----------|
-| `free-sso-idp` | Free SSO/IdP integration (any open standard) |
-| `free-ldap-support` | LDAP available in core |
-| `free-oidc-support` | OpenID Connect in core |
-| `free-saml-support` | SAML 2.0 in core |
-| `multi-idp-ready` | Supports two or more IdP standards |
+## Monorepo layout
 
----
+| Path | What it is |
+|---|---|
+| `packages/core` | `@openauthcert/core` — canonicalization (the signing contract), Ed25519 sign/verify, badge types, lifecycle (`effectiveStatus`), embed URL helpers, Ajv schema validation. Pure modules are re-exported for the browser via `@openauthcert/core/browser`. |
+| `packages/cli` | `@openauthcert/cli` — the `oac` tool: `keygen`, `sign`, `verify`, `validate`, `revoke`, `probe`. |
+| `packages/server` | `@openauthcert/server` — Fastify badge server (`/badges`, `/verify`, admin-gated `/issue` + `/revoke`), rate-limited, Dockerized (Node 22). |
+| `registry/` | The public registry: `badge-registry/<vendor>/<application>/<version>.json` (signed badges), `vendor-registry/vendors.json`, `evidence/` (probe output; history lives on the `evidence-data` branch). |
+| `specs/badge-spec/` | `schema-v2.json` (single schema source), `public.pem` (single public-key source), archived v1 schema. |
+| `website/` | VitePress site: docs, searchable registry, in-browser verifier, embeddable live status badges, contact + privacy pages. |
+| `.github/workflows/` | CI, registry validation, Pages deploy (nightly), nightly compliance probe with 7-strike auto-revocation, one-click certification signing (`sign-badge`), weekly probe-backed auto-renewal (`renew-badges`), one-click key rotation with automatic registry re-signing (`rotate-key`), manual revocation. |
+
+Toolchain: **Node 22**, **pnpm** (versions shared via `catalog:` in `pnpm-workspace.yaml`), TypeScript 6, vitest 5. The engine packages carry their own `vite` so vitest 5 coexists with VitePress's vite 5. TypeScript 7 is deliberately deferred.
 
 ## Quick start
+
 ```bash
 pnpm install
-pnpm -r --filter "./packages/*" build   # build core, cli, server
-pnpm -r --filter "./packages/*" test     # run all unit tests
+pnpm build          # build core, cli, server
+pnpm test           # 67 unit/integration tests
+pnpm validate       # path + schema + signature check over the registry
+pnpm site:build     # build the website (validates + regenerates badges/schemas/key)
 ```
 
 ### Working with badges
+
 ```bash
-# Generate a keypair (prints OAC_PRIVATE_KEY_B64 seed + the public PEM)
-pnpm --filter @openauthcert/cli exec oac keygen
+# Generate an Ed25519 keypair (prints the OAC_PRIVATE_KEY_B64 seed + public PEM)
+make keygen
 
-# Sign a badge in place
-pnpm --filter @openauthcert/cli exec oac sign \
-  registry/badge-registry/acme-cloud/cloud-sso/1.0.0.json --seed-b64 @seed.b64
+# Sign a badge in place (defaults issued_at=now, expires_at=+12 months)
+make sign BADGE=registry/badge-registry/<v>/<a>/<ver>.json SEED=/path/to/seed.b64
 
-# Verify one badge / validate the whole registry
-pnpm --filter @openauthcert/cli exec oac verify <badge.json> --pub specs/badge-spec/public.pem
-pnpm --filter @openauthcert/cli exec oac validate --pub specs/badge-spec/public.pem
+# Verify one badge / the whole registry
+make verify BADGE=registry/badge-registry/<v>/<a>/<ver>.json
+make validate
+
+# Re-test live compliance (writes dated evidence + revoke-list.json)
+make probe
 ```
-`--pub` and `--seed-b64` accept a literal value, a file path, or `@path`.
 
-### Website
-```bash
-pnpm --filter openauthcert-site dev     # local dev server
-pnpm --filter openauthcert-site build   # static build -> website/docs/.vitepress/dist
-```
-The build copies `specs/badge-spec/public.pem` into the site so the browser verifier always uses the same key that signs badges.
+`--seed-b64` / `--pub` accept a literal value, a file path, or `@path`.
 
-### Badge server (separate deployment)
+### Badge server (separate deployment — never on Pages)
+
 ```bash
 docker build -f packages/server/Dockerfile -t openauthcert-server .
 docker run -p 8080:8080 \
@@ -68,41 +61,57 @@ docker run -p 8080:8080 \
   openauthcert-server
 ```
 
----
+## How certification stays honest
 
-## Verification model
-Badges are signed with **Ed25519**. The signed body is the badge canonicalized with recursively sorted keys, compact separators, raw UTF-8, and the `digital_signature` field removed. The same `canonicalize` implementation runs in Node and in the browser, so a badge verifies identically via the CLI, the server's `/verify` endpoint, and the website's verify form.
+1. **Signatures** — Ed25519 over canonical JSON (sorted keys, raw UTF-8, `digital_signature` excluded). The same `canonicalize` runs in Node and the browser, so a badge verifies identically in the CLI, CI, the server and the website.
+2. **Expiry** — `expires_at` is signed and required; a certified badge past it reads as **expired** everywhere, with no re-signing (like TLS). Default window: 12 months.
+3. **Nightly probe** — `probe-compliance.yml` re-tests each certified badge's `checks` endpoints (OIDC discovery, SAML metadata, LDAP TCP, docs paywall scan). Evidence + the per-badge failure counter are force-pushed to the `evidence-data` branch.
+4. **7-strike auto-revocation** — a badge failing **seven consecutive runs** (a full week) is re-signed as revoked on a branch, and an auto-merging PR is opened (`gh pr create --body-file` + `gh pr merge --auto`). One outage never revokes anyone; the threshold crossing fires exactly once.
+5. **Probe-backed auto-renewal** — `renew-badges.yml` (weekly) re-signs certified badges for another 12 months when their declared `checks` have a clean probe record and the expiry is within 30 days (or lapsed less than 30 days ago — the grace window). The probe's nightly re-verification stands in for the annual review; badges without `checks` renew through a manual review PR.
+6. **Live embeds** — status SVGs under `/badges/…` are regenerated on every deploy and nightly; the `embed.js` widget links them to the vendor's registry entry. A stale "certified" image cannot linger.
 
-To verify manually:
+## Operations runbook
+
+### Secrets
+
+| Secret | Used by | Purpose |
+|---|---|---|
+| `OAC_PRIVATE_KEY_B64` | `sign-badge`, `renew-badges`, `rotate-key`, `probe-compliance`, `revoke-on-fail` | Base64 raw 32-byte Ed25519 seed — **the trust root**. Without it, automated revocation/renewal log a warning and skip signing. |
+| `OAC_ADMIN_TOKEN` | badge server runtime only | Bearer token gating `/issue` and `/revoke`. |
+
+Set the seed (from `make keygen`, or the handover at the v2 launch):
+
 ```bash
-pnpm --filter @openauthcert/cli exec oac verify \
-  registry/badge-registry/<vendor>/<application>/<version>.json specs/badge-spec/public.pem
+gh secret set OAC_PRIVATE_KEY_B64 --body "<seed-base64>"
 ```
 
+The **public** key is committed at `specs/badge-spec/public.pem` and served at `https://openauthcert.org/public_key.pem` — one source of truth; the site copies it at build time.
+
+### Repository settings (one-time)
+
+1. **Settings → General → Allow auto-merge** — required for the probe's and the manual revocation's auto-merging PRs.
+2. **Branch protection on `main`** — require `ci` + `validate-badges`, and enable *"Require branches to be up to date before merging"* (prevents the overlapping-merge lockfile corruption that froze v1 CI for months).
+3. The contact form needs a Formspree form ID in `website/docs/.vitepress/theme/site-config.ts` (`FORMSPREE_FORM_ID`); until then it renders disabled with a visible notice.
+
+### Signing an application (maintainers)
+
+Review the application PR, then run the **`sign-badge`** workflow with its PR number. Actions flips the badge to `certified`, stamps the 12-month window, signs it with the secret seed and opens an auto-merging PR that closes the application. The seed never leaves GitHub's secret store — no local tooling needed.
+
+### Key rotation (one click, nothing goes invalid)
+
+1. `make keygen` locally → store the NEW seed: `gh secret set OAC_PRIVATE_KEY_B64 --body "<seed>"`.
+2. Run the **`rotate-key`** workflow (type `ROTATE` to confirm). It derives the matching `public.pem` from the secret, automatically **re-signs every signed badge in place** (statuses and dates untouched), archives the retired key under `specs/badge-spec/archive/` and appends the rotation to the public log `specs/badge-spec/key-history.json` — all validated and delivered through one auto-merging PR. The trust page renders the log, so rotations are publicly visible with no extra step.
+
+The trust root was last rotated at the **v2 launch (2026-12)**; nothing signed before then verifies (by design — no real certifications existed).
+
+### The `evidence-data` branch
+
+Probe output (dated evidence + `probe-state.json`) lives on the force-pushed `evidence-data` branch, keeping `main` clean. Deleting the branch is safe: the next probe run recreates it and the 7-strike counters restart from zero.
+
+## Applying for certification
+
+See **[openauthcert.org/apply](https://openauthcert.org/apply)** — the whole flow is a public pull request, validated by CI and signed by the Initiative's maintainers after review.
+
 ---
 
-## Automation
-- **`ci`** — builds and tests every package on PRs touching `packages/**`.
-- **`validate-badges`** — runs `oac validate` (schema + signature + path consistency) on registry/spec PRs.
-- **`deploy-website`** — validates the registry, builds VitePress, and deploys to GitHub Pages on `main`.
-- **`probe-compliance`** — nightly stub evidence generation pushed to the `evidence-data` branch.
-- **`revoke-on-fail`** — manual dispatch: re-signs a badge as `revoked` and commits it.
-
-### Repository secrets
-| Secret | Description |
-| --- | --- |
-| `OAC_PRIVATE_KEY_B64` | Base64 raw 32-byte Ed25519 seed used for signing/revocation |
-| `OAC_ADMIN_TOKEN` | Bearer token gating the badge server's issue/revoke endpoints |
-
-The Ed25519 **public** key is committed at `specs/badge-spec/public.pem` (it is not secret) and is the single source of truth for verification.
-
----
-
-## Get Involved
-- Visit [openauthcert.org](https://openauthcert.org).
-- Submit new certifications via pull request adding `registry/badge-registry/<vendor>/<application>/<version>.json`.
-- Track specification updates in `specs/badge-spec/`.
-
----
-
-© OpenAuthCert Initiative — advancing open, ethical identity access.
+© OpenAuthCert Initiative — advancing open, ethical identity access. Apache-2.0.

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="OpenAuthCert logo">
+  <!--
+    OpenAuthCert mark: an OPEN ring (an "O" deliberately left unclosed — open
+    identity, no lock-in) carrying a keyhole, with an emerald check bridging
+    the opening (verified). Original work for the OpenAuthCert Initiative.
+    Palette: indigo #4F46E5, emerald #10B981, ink #0F172A.
+  -->
+  <!-- Open ring: 300° arc, gap at the top-right -->
+  <path d="M 55.18 25.79 A 24 24 0 1 1 38.21 8.82"
+        fill="none" stroke="#4F46E5" stroke-width="8" stroke-linecap="round"/>
+  <!-- Check bridging the opening -->
+  <path d="M 41 15.5 L 46.5 21 L 57 9.5"
+        fill="none" stroke="#10B981" stroke-width="6.5"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Keyhole (same indigo as the ring: legible on light AND dark surfaces) -->
+  <circle cx="32" cy="29" r="6" fill="#4F46E5"/>
+  <path d="M 29.4 33.2 L 34.6 33.2 L 36.8 45.5 L 27.2 45.5 Z" fill="#4F46E5"/>
+</svg>

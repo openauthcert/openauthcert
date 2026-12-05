@@ -4,10 +4,10 @@
  * For every currently-certified badge, re-tests the endpoints declared in its
  * `checks` block to confirm the vendor still offers the certified feature for
  * free. Results are written as dated evidence; a per-badge consecutive-failure
- * counter is persisted so a vendor is only flagged for revocation after several
- * failures in a row (guarding against transient outages).
+ * counter is persisted so a vendor is only flagged for revocation after
+ * `threshold` failures in a row (guards against transient outages).
  *
- * Network access is injectable so the orchestration can be unit-tested without
+ * Network access is injectable so the orchestration is unit-testable without
  * real I/O.
  */
 import { connect } from "node:net";
@@ -21,7 +21,8 @@ import { dirname, join } from "node:path";
 import { effectiveStatus, type Badge } from "@openauthcert/core";
 import { walkRegistry } from "./registry.js";
 
-export const DEFAULT_REVOKE_THRESHOLD = 3;
+/** A full week of consecutive nightly failures before automatic revocation. */
+export const DEFAULT_REVOKE_THRESHOLD = 7;
 
 export interface CheckResult {
   name: string;
@@ -36,7 +37,7 @@ export interface BadgeProbeResult {
   version: string;
   timestamp: string;
   checks: CheckResult[];
-  /** pass = all defined checks ok; fail = at least one failed; skip = none declared. */
+  /** pass = all declared checks ok; fail = at least one failed; skip = none declared. */
   result: "pass" | "fail" | "skip";
 }
 
@@ -92,7 +93,19 @@ export const defaultTcpProbe: TcpProbe = (host, port) =>
     socket.once("error", () => finish(false));
   });
 
-/** Run every declared check for one badge and aggregate a pass/fail/skip result. */
+async function guard(
+  name: string,
+  fn: () => Promise<{ ok: boolean; detail: string }>,
+): Promise<CheckResult> {
+  try {
+    const { ok, detail } = await fn();
+    return { name, ok, detail };
+  } catch (err) {
+    return { name, ok: false, detail: `error: ${String(err)}` };
+  }
+}
+
+/** Run every declared check for one badge and aggregate pass/fail/skip. */
 export async function probeBadge(
   badge: Badge,
   deps: ProbeDeps = {},
@@ -103,9 +116,10 @@ export async function probeBadge(
   const c = badge.checks ?? {};
 
   if (c.oidc_discovery) {
+    const url = c.oidc_discovery;
     checks.push(
       await guard("oidc", async () => {
-        const { status, text } = await fetcher(c.oidc_discovery!);
+        const { status, text } = await fetcher(url);
         const ok =
           status === 200 &&
           /"issuer"/.test(text) &&
@@ -115,9 +129,10 @@ export async function probeBadge(
     );
   }
   if (c.saml_metadata) {
+    const url = c.saml_metadata;
     checks.push(
       await guard("saml", async () => {
-        const { status, text } = await fetcher(c.saml_metadata!);
+        const { status, text } = await fetcher(url);
         const ok = status === 200 && /EntityDescriptor/.test(text);
         return { ok, detail: ok ? "metadata reachable" : `status ${status}` };
       }),
@@ -138,9 +153,10 @@ export async function probeBadge(
     );
   }
   if (c.docs) {
+    const url = c.docs;
     checks.push(
       await guard("docs", async () => {
-        const { status, text } = await fetcher(c.docs!);
+        const { status, text } = await fetcher(url);
         const paywalled = PAYWALL_RE.test(text);
         const ok = status === 200 && !paywalled;
         return {
@@ -167,18 +183,6 @@ export async function probeBadge(
     checks,
     result,
   };
-}
-
-async function guard(
-  name: string,
-  fn: () => Promise<{ ok: boolean; detail: string }>,
-): Promise<CheckResult> {
-  try {
-    const { ok, detail } = await fn();
-    return { name, ok, detail };
-  } catch (err) {
-    return { name, ok: false, detail: `error: ${String(err)}` };
-  }
 }
 
 /** Advance a badge's failure counter: increment on fail, reset on pass/skip. */
@@ -209,13 +213,13 @@ export interface RunProbeOptions {
 export interface RunProbeOutcome {
   results: BadgeProbeResult[];
   state: ProbeState;
-  /** Slugs that have now failed `threshold` times in a row → revoke. */
+  /** Slugs that crossed the threshold ON THIS RUN → revoke (idempotent). */
   toRevoke: string[];
 }
 
 /**
  * Probe every currently-certified badge, write dated evidence + updated state,
- * and return the slugs that crossed the revocation threshold.
+ * and return the slugs that crossed the revocation threshold on this run.
  */
 export async function runProbe(opts: RunProbeOptions): Promise<RunProbeOutcome> {
   const threshold = opts.threshold ?? DEFAULT_REVOKE_THRESHOLD;
@@ -240,7 +244,7 @@ export async function runProbe(opts: RunProbeOptions): Promise<RunProbeOutcome> 
     writeFileSync(join(dir, "summary.json"), JSON.stringify(result, null, 2) + "\n");
 
     // Enqueue revocation only on the run that first crosses the threshold, so
-    // the workflow stays idempotent and doesn't reopen duplicate revoke PRs.
+    // the workflow stays idempotent and never reopens duplicate revoke PRs.
     const previousFailures = state[result.slug]?.consecutiveFailures ?? 0;
     const entry = updateState(state, result);
     if (previousFailures < threshold && entry.consecutiveFailures >= threshold) {

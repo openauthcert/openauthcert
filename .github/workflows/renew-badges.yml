@@ -1,0 +1,93 @@
+name: renew-badges
+
+# Probe-backed automatic renewal. A certified badge whose declared `checks`
+# have a clean nightly-probe record is re-signed for another 12 months without
+# human action, from 30 days before its expiry up to 30 days after (grace).
+# Badges without `checks` — nothing the probe can vouch for — still renew via
+# a manual application PR + review. Runs weekly; expiry dates are spread
+# through the year, so each run touches at most a handful of badges.
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Build core + CLI
+        run: pnpm --filter @openauthcert/cli... build
+
+      # The probe's failure counters are the evidence that vouches for renewal.
+      - name: Restore probe state
+        run: |
+          mkdir -p registry/evidence
+          git fetch origin evidence-data || true
+          git show origin/evidence-data:registry/evidence/probe-state.json > registry/evidence/probe-state.json 2>/dev/null \
+            || echo '{}' > registry/evidence/probe-state.json
+
+      - name: Renew probe-vouched badges and open an auto-merging PR
+        env:
+          OAC_PRIVATE_KEY_B64: ${{ secrets.OAC_PRIVATE_KEY_B64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          if [ -z "$OAC_PRIVATE_KEY_B64" ]; then
+            echo "::warning::OAC_PRIVATE_KEY_B64 is not set; skipping automatic renewal"
+            exit 0
+          fi
+          printf '%s' "$OAC_PRIVATE_KEY_B64" > "$RUNNER_TEMP/seed.b64"
+
+          branch="renew/${{ github.run_id }}"
+          git checkout -B "$branch" origin/main
+
+          node packages/cli/dist/cli.js renew \
+            --registry registry/badge-registry \
+            --state registry/evidence/probe-state.json \
+            --seed-b64 "@$RUNNER_TEMP/seed.b64" \
+            --window-days 30 --grace-days 30 | tee "$RUNNER_TEMP/renew.log"
+
+          if grep -q "no badges are due" "$RUNNER_TEMP/renew.log"; then
+            echo "nothing to renew this week"
+            exit 0
+          fi
+
+          node packages/cli/dist/cli.js validate --pub specs/badge-spec/public.pem
+
+          git add registry/badge-registry
+          git config user.name "oac-bot"
+          git config user.email "bot@openauthcert.org"
+          git commit -m "Auto-renew probe-vouched certifications"
+          git push -u origin "$branch"
+          {
+            echo "Automatic renewal backed by the nightly compliance probe."
+            echo
+            echo "Each badge below declares live \`checks\`, has a clean probe record"
+            echo "(zero consecutive failures, last run passing), and its expiry fell"
+            echo "inside the renewal window (30 days before, 30 days grace after)."
+            echo "Expiry extended by 12 months from the previous expiry; issuance"
+            echo "dates untouched."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/renew.log"
+            echo '```'
+            echo
+            echo "This PR auto-merges once required checks pass."
+          } > "$RUNNER_TEMP/pr-body.md"
+          pr_url=$(gh pr create --base main --head "$branch" \
+            --title "Auto-renew: probe-vouched certifications" \
+            --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "opened $pr_url"
+          gh pr merge --auto --squash "$pr_url" \
+            || echo "::warning::could not enable auto-merge (is 'Allow auto-merge' enabled?); PR left open"

@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openauthcert.org/schema/badge/v2",
+  "title": "OpenAuthCert Badge (v2)",
+  "description": "An Ed25519-signed certification that a software product offers free, paywall-free open-identity support. The signed payload is the badge with the digital_signature field removed, canonicalized with recursively sorted keys, compact separators, and raw UTF-8.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "vendor",
+    "application",
+    "version",
+    "badge_type",
+    "status",
+    "issued_at",
+    "expires_at",
+    "digital_signature"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "Optional stable identifier (UUID v4, lowercase) for external references. Signed like every other field."
+    },
+    "vendor": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "Vendor identifier; must match the registry path segment."
+    },
+    "application": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "Product identifier; must match the registry path segment."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "description": "Certified release identifier; must match the registry file name."
+    },
+    "badge_type": {
+      "type": "string",
+      "enum": [
+        "free-sso-idp",
+        "free-ldap-support",
+        "free-oidc-support",
+        "free-saml-support",
+        "multi-idp-ready"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["certified", "pending", "revoked", "denied"]
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Certification lapses after this instant; verifiers treat the badge as expired (not valid) once passed. Default window is 12 months."
+    },
+    "revoked_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "evidence_urls": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uri"
+      }
+    },
+    "checks": {
+      "type": "object",
+      "description": "Live endpoints the nightly compliance probe re-tests to confirm the vendor still offers the certified feature for free. Omit for products without publicly probeable endpoints (e.g. on-prem LDAP): the probe then records 'skip'.",
+      "additionalProperties": false,
+      "properties": {
+        "oidc_discovery": {
+          "type": "string",
+          "format": "uri",
+          "description": "OIDC discovery document URL (…/.well-known/openid-configuration)."
+        },
+        "saml_metadata": {
+          "type": "string",
+          "format": "uri",
+          "description": "SAML 2.0 metadata URL."
+        },
+        "ldap": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+          "description": "LDAP endpoint as host or host:port (TCP reachability is probed; port defaults to 389)."
+        },
+        "docs": {
+          "type": "string",
+          "format": "uri",
+          "description": "Public documentation URL probed for reachability / paywall regressions."
+        }
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "digital_signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/=]*$",
+      "description": "Base64 Ed25519 signature over the canonical payload (all fields except this one). May be empty only while the badge is pending or denied; the Initiative sets it at signing."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "revoked"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["revoked_at"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": ["certified", "revoked"]
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "digital_signature": {
+            "minLength": 4
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 /** Helpers for walking the nested badge registry tree. */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Badge } from "@openauthcert/core";
 
@@ -12,17 +12,17 @@ export interface RegistryEntry {
 }
 
 /**
- * Collects all badge JSON files under the given registry root.
- *
- * @param root - Absolute or relative path to the registry root directory to traverse
- * @returns An array of `RegistryEntry` objects, one per discovered `*.json` badge file, containing the file's absolute path (`file`), its path relative to `root` (`rel`), and the parsed `badge` object
+ * Recursively collect all `*.json` badge files under `root` (sorted,
+ * symlinks skipped so the walk can never leave the registry tree).
  */
 export function walkRegistry(root: string): RegistryEntry[] {
   const out: RegistryEntry[] = [];
   const visit = (dir: string): void => {
     for (const name of readdirSync(dir).sort()) {
       const full = join(dir, name);
-      if (statSync(full).isDirectory()) {
+      const stat = lstatSync(full);
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) {
         visit(full);
       } else if (name.endsWith(".json")) {
         const badge = JSON.parse(readFileSync(full, "utf8")) as Badge;
@@ -35,10 +35,9 @@ export function walkRegistry(root: string): RegistryEntry[] {
 }
 
 /**
- * Check that a badge's relative path follows `<vendor>/<application>/<version>.json` and that those segments match the badge's metadata.
- *
- * @param entry - Registry entry containing `rel` (relative path) and the parsed `badge` to validate
- * @returns A `string` describing the first detected mismatch, or `null` when the path and badge fields are consistent
+ * Verify that a badge lives at the canonical nested path
+ * `<vendor>/<application>/<version>.json` and that those path segments match
+ * the badge's own fields. Returns an error string, or null when consistent.
  */
 export function pathConsistencyError(entry: RegistryEntry): string | null {
   const parts = entry.rel.split(sep);

@@ -1,8 +1,14 @@
 // Generates an embeddable status SVG for every registry badge into
 // docs/public/badges/<vendor>/<application>/<version>.svg. The status is the
 // *effective* status (certified flips to "expired" once expires_at passes), so
-// rebuilding the site nightly keeps embedded badges current.
-import { readdirSync, lstatSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+// the nightly site rebuild keeps embedded badges current.
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { effectiveStatus } from "@openauthcert/core";
@@ -12,12 +18,13 @@ const registryRoot = fileURLToPath(
 );
 const outRoot = fileURLToPath(new URL("../docs/public/badges", import.meta.url));
 
+// Brand status palette (keep in sync with theme/custom.css).
 const COLORS = {
-  certified: "#2ea043",
-  expired: "#8b949e",
-  revoked: "#cf222e",
-  pending: "#bf8700",
-  denied: "#cf222e",
+  certified: "#10B981",
+  expired: "#64748B",
+  revoked: "#DC2626",
+  pending: "#D97706",
+  denied: "#DC2626",
 };
 
 function esc(s) {
@@ -26,24 +33,39 @@ function esc(s) {
   );
 }
 
-function svg(status) {
+/**
+ * Render one status badge. `variant`:
+ *   - "default": dark label panel — reads well on light vendor pages;
+ *   - "white":   white label panel + hairline border — for dark vendor pages
+ *                or anyone wanting a light badge. Served as `<version>-white.svg`.
+ */
+function svg(status, variant = "default") {
   const right = status;
-  const color = COLORS[status] ?? "#8b949e";
+  const color = COLORS[status] ?? "#64748B";
   const label = "OpenAuthCert";
   const lw = 96;
   const rw = 14 + right.length * 6.5;
   const w = Math.ceil(lw + rw);
+  const white = variant === "white";
+  const labelBg = white ? "#FFFFFF" : "#1E293B";
+  const labelFg = white ? "#1E293B" : "#FFFFFF";
+  // The white panel needs a hairline so the badge doesn't dissolve on white pages.
+  const border = white
+    ? `<rect x="0.5" y="0.5" width="${w - 1}" height="19" rx="3" fill="none" stroke="#CBD5E1"/>`
+    : "";
+  const sheen = white ? "" : `<rect width="${w}" height="20" fill="url(#s)"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${esc(label)}: ${esc(right)}">
   <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
   <clipPath id="r"><rect width="${w}" height="20" rx="3"/></clipPath>
   <g clip-path="url(#r)">
-    <rect width="${lw}" height="20" fill="#33373d"/>
+    <rect width="${lw}" height="20" fill="${labelBg}"/>
     <rect x="${lw}" width="${w - lw}" height="20" fill="${color}"/>
-    <rect width="${w}" height="20" fill="url(#s)"/>
+    ${sheen}
   </g>
-  <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="11">
-    <text x="${lw / 2}" y="14">${esc(label)}</text>
-    <text x="${lw + (w - lw) / 2}" y="14">${esc(right)}</text>
+  ${border}
+  <g text-anchor="middle" font-family="Verdana,DejaVu Sans,Geneva,sans-serif" font-size="11">
+    <text x="${lw / 2}" y="14" fill="${labelFg}">${esc(label)}</text>
+    <text x="${lw + (w - lw) / 2}" y="14" fill="#fff">${esc(right)}</text>
   </g>
 </svg>
 `;
@@ -76,6 +98,7 @@ for (const file of walk(registryRoot)) {
   }
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${version}.svg`), svg(status));
+  writeFileSync(join(dir, `${version}-white.svg`), svg(status, "white"));
   count += 1;
 }
-console.log(`generated ${count} status badge SVG(s) -> ${outRoot}`);
+console.log(`generated ${count * 2} status badge SVG(s) (default + white) -> ${outRoot}`);

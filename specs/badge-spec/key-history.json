@@ -1,0 +1,7 @@
+[
+  {
+    "rotated_at": "2026-12-04T19:20:47Z",
+    "public_key_sha256": "80:5e:64:a3:e4:fb:19:61:b0:21:bb:5e:64:ba:95:bf:f7:0e:59:39:7a:a5:9d:b9:e2:78:c7:36:5b:e3:a9:c3",
+    "note": "v2 relaunch — new trust root. Badges signed before this date are no longer verifiable; none were real certifications (the registry held only the documentation example)."
+  }
+]

@@ -28,6 +28,8 @@ export interface BadgeChecks {
 }
 
 export interface Badge {
+  /** Optional stable external reference (UUID v4, lowercase). Signed. */
+  id?: string;
   vendor: string;
   application: string;
   version: string;
@@ -44,9 +46,9 @@ export interface Badge {
 }
 
 /**
- * The lifecycle state actually shown to consumers. Unlike the stored
- * `status`, "expired" is computed from `expires_at` (no re-signing needed),
- * mirroring how a TLS certificate expires intrinsically.
+ * The lifecycle state actually shown to consumers. Unlike the stored `status`,
+ * "expired" is computed from `expires_at` (no re-signing needed), mirroring how
+ * a TLS certificate expires intrinsically.
  */
 export type EffectiveStatus =
   | "certified"

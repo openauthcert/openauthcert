@@ -3,18 +3,25 @@
  * oac — the OpenAuthCert command-line tool.
  *
  * Commands:
- *   keygen                               Generate an Ed25519 keypair.
- *   sign <badge.json> --seed-b64 <v>     Sign a badge in place.
- *   verify <badge.json> --pub <v>        Verify a badge's signature.
- *   validate [--registry <dir>] --pub <v>  Validate the whole registry.
- *   revoke <badge.json> --seed-b64 <v> [--notes <s>]  Revoke + re-sign.
+ *   keygen                                  Generate an Ed25519 keypair.
+ *   sign <badge.json> --seed-b64 <v>        Sign a badge in place (defaults
+ *                                           issued_at=now, expires_at=+12mo;
+ *                                           --ttl-months <n> overrides).
+ *   verify <badge.json> --pub <v>           Verify a badge's signature.
+ *   validate [--registry <dir>] --pub <v>   Validate the whole registry
+ *                                           (path consistency + schema + signature).
+ *   revoke <badge.json> --seed-b64 <v> [--notes <s>]   Revoke + re-sign.
  *   probe [--registry <dir>] [--out <dir>] [--state <f>] [--threshold <n>]
- *                                          Re-test live compliance; flag repeat failures.
+ *                                           Re-test live compliance; write dated
+ *                                           evidence + revoke-list.json.
+ *   renew --seed-b64 <v> [--registry <dir>] [--state <f>] [--window-days <n>]
+ *         [--grace-days <n>] [--ttl-months <n>] [--dry-run]
+ *                                           Auto-renew certified badges whose
+ *                                           nightly probe record is clean and
+ *                                           whose expiry is inside the window.
  *
- * `sign` accepts `--ttl-months <n>` to set the certification window (default 12).
- *
- * `--seed-b64` and `--pub` accept either a literal value or `@path` to read
- * the value from a file.
+ * `--seed-b64` and `--pub` accept a literal value, a bare path to an existing
+ * file, or `@path`.
  */
 import { parseArgs } from "node:util";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,48 +34,24 @@ import {
   verifyBadge,
   schemaErrors,
   addMonthsIso,
+  nowIso,
   DEFAULT_VALIDITY_MONTHS,
   type Badge,
 } from "@openauthcert/core";
 import { walkRegistry, pathConsistencyError } from "./registry.js";
-import { runProbe, DEFAULT_REVOKE_THRESHOLD } from "./probe.js";
+import { runProbe, DEFAULT_REVOKE_THRESHOLD, type ProbeState } from "./probe.js";
+import {
+  renewCandidates,
+  DEFAULT_RENEW_WINDOW_DAYS,
+  DEFAULT_RENEW_GRACE_DAYS,
+} from "./renew.js";
 
-/** Current UTC instant as a badge timestamp (seconds precision, trailing Z). */
-function nowIso(): string {
-  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-/** Parse a CLI numeric flag, requiring a positive integer (rejects NaN/0/negatives/fractions). */
-function parsePositiveInt(
-  value: unknown,
-  flag: string,
-  fallback: number,
-): number {
-  if (value === undefined) return fallback;
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) {
-    fail(`${flag} must be a positive integer`);
-  }
-  return n;
-}
-
-/**
- * Write an error message to stderr and exit the process with code 1.
- *
- * @param message - The error message to display
- * @returns Does not return; the process is terminated with exit code 1
- */
 function fail(message: string): never {
   console.error(`error: ${message}`);
   process.exit(1);
 }
 
-/**
- * Resolve a CLI string to its underlying content, allowing file indirection with a leading `@` or a plain existing file path.
- *
- * @param value - The CLI-provided string which may be `@path` (explicit file), a path to an existing file, or a literal value
- * @returns The resolved content: trimmed file contents when `value` references a file (with or without leading `@`), otherwise `value` unchanged
- */
+/** Resolve a CLI value: `@path` (explicit file), a bare existing path, or a literal. */
 function resolveValue(value: string): string {
   if (value.startsWith("@")) {
     return readFileSync(value.slice(1), "utf8").trim();
@@ -79,32 +62,24 @@ function resolveValue(value: string): string {
   return value;
 }
 
-/**
- * Load and parse a badge JSON file into a `Badge` object.
- *
- * @param path - Filesystem path to the badge JSON file
- * @returns The parsed `Badge`
- */
+/** Parse a numeric flag, requiring a positive integer. */
+function parsePositiveInt(value: unknown, flag: string, fallback: number): number {
+  if (value === undefined) return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) {
+    fail(`${flag} must be a positive integer`);
+  }
+  return n;
+}
+
 function readBadge(path: string): Badge {
   return JSON.parse(readFileSync(path, "utf8")) as Badge;
 }
 
-/**
- * Write a Badge object to disk as pretty-printed JSON with a trailing newline.
- *
- * @param path - Filesystem path where the badge JSON will be written
- * @param badge - The Badge object to serialize and save
- */
 function writeBadge(path: string, badge: Badge): void {
   writeFileSync(path, JSON.stringify(badge, null, 2) + "\n");
 }
 
-/**
- * Generates an Ed25519 key pair and writes the private seed and public key PEM to stdout.
- *
- * Prints a labeled private seed section (intended to be kept secret) and a labeled public key PEM
- * suitable for use as specs/badge-spec/public.pem; the public key output is ensured to end with a newline.
- */
 function cmdKeygen(): void {
   const { seedB64, publicKeyPem } = generateKeyPair();
   console.log("# OAC_PRIVATE_KEY_B64 (keep secret):");
@@ -113,14 +88,6 @@ function cmdKeygen(): void {
   process.stdout.write(publicKeyPem.endsWith("\n") ? publicKeyPem : publicKeyPem + "\n");
 }
 
-/**
- * Signs a badge JSON file using an Ed25519 seed and updates the file with the resulting digital signature.
- *
- * Validates the badge structure (using a temporary placeholder signature) before signing; on success the badge file is overwritten with an updated `digital_signature` and a log message is printed. Exits the process with an error if the badge path is missing, `--seed-b64` is not provided, or the badge fails schema validation.
- *
- * @param positionals - Command positional arguments; `positionals[0]` is the path to the badge JSON file to sign
- * @param values - Parsed CLI option values; must include `seed-b64` as a string or `@file` reference
- */
 function cmdSign(positionals: string[], values: Record<string, unknown>): void {
   const badgePath = positionals[0] ?? fail("sign requires a <badge.json> path");
   const seed = values["seed-b64"];
@@ -136,30 +103,20 @@ function cmdSign(positionals: string[], values: Record<string, unknown>): void {
     );
     badge.expires_at = addMonthsIso(badge.issued_at, ttl);
   }
-  // Validate the body with a placeholder signature, since the real one is set below.
+  // Validate the body with a placeholder signature; the real one is set below.
   const errors = schemaErrors({ ...badge, digital_signature: "AA==" });
   if (errors.length) fail(`badge fails schema:\n  ${errors.join("\n  ")}`);
-  const priv = privateKeyFromSeedB64(resolveValue(seed as string));
+  const priv = privateKeyFromSeedB64(resolveValue(seed));
   badge.digital_signature = signBadge(badge, priv);
   writeBadge(badgePath, badge);
   console.log(`signed ${badgePath} (expires ${badge.expires_at})`);
 }
 
-/**
- * Verifies the digital signature of a badge JSON file and reports whether it is valid.
- *
- * Reads the badge at the first positional path, loads a public key from `values["pub"]`
- * (either a PEM string or an `@` file reference), and checks the badge signature.
- * On success prints `valid`. On signature failure prints `invalid` and exits the process with code 1.
- *
- * @param positionals - Positional arguments; `positionals[0]` must be the path to the badge JSON file.
- * @param values - Parsed option values; must include `pub` as a PEM string or `@<path>` reference to a PEM.
- */
 function cmdVerify(positionals: string[], values: Record<string, unknown>): void {
   const badgePath = positionals[0] ?? fail("verify requires a <badge.json> path");
   const pubVal = values["pub"];
   if (typeof pubVal !== "string") fail("verify requires --pub <pem|@file>");
-  const pub = publicKeyFromPem(resolveValue(pubVal as string));
+  const pub = publicKeyFromPem(resolveValue(pubVal));
   const badge = readBadge(badgePath);
   if (verifyBadge(badge, pub)) {
     console.log("valid");
@@ -169,22 +126,12 @@ function cmdVerify(positionals: string[], values: Record<string, unknown>): void
   }
 }
 
-/**
- * Validates all badges in a registry for schema, path consistency, and signature correctness.
- *
- * Loads the public key from `--pub`, walks the registry directory (default "registry/badge-registry" or `--registry`),
- * and for each entry records path consistency errors, schema validation errors, and signature failures.
- * If any problems are found, prints a summary to stderr and terminates the process with exit code 1.
- * On success, prints a one-line success message to stdout.
- *
- * @param values - Parsed CLI option values; expects `values["pub"]` (PEM string or `@file`) and optional `values["registry"]`.
- */
 function cmdValidate(values: Record<string, unknown>): void {
   const registry =
     (values["registry"] as string | undefined) ?? "registry/badge-registry";
   const pubVal = values["pub"];
   if (typeof pubVal !== "string") fail("validate requires --pub <pem|@file>");
-  const pub = publicKeyFromPem(resolveValue(pubVal as string));
+  const pub = publicKeyFromPem(resolveValue(pubVal));
 
   if (!existsSync(registry)) fail(`registry directory not found: ${registry}`);
   const entries = walkRegistry(registry);
@@ -195,7 +142,12 @@ function cmdValidate(values: Record<string, unknown>): void {
     if (pathErr) problems.push(`${entry.rel}: ${pathErr}`);
     const errors = schemaErrors(entry.badge);
     for (const e of errors) problems.push(`${entry.rel}: schema ${e}`);
-    if (errors.length === 0 && !verifyBadge(entry.badge, pub)) {
+    // Applications may sit unsigned while pending/denied; everything the
+    // Initiative asserts (certified/revoked) must carry a valid signature.
+    const unsignedAllowed =
+      (entry.badge.status === "pending" || entry.badge.status === "denied") &&
+      !entry.badge.digital_signature;
+    if (errors.length === 0 && !unsignedAllowed && !verifyBadge(entry.badge, pub)) {
       problems.push(`${entry.rel}: signature invalid`);
     }
   }
@@ -208,34 +160,26 @@ function cmdValidate(values: Record<string, unknown>): void {
   console.log(`✓ ${entries.length} badge(s) valid`);
 }
 
-/**
- * Revoke a badge JSON file by marking it revoked, adding a timestamp and optional notes, re-signing it, and writing it back.
- *
- * @param positionals - Command positional arguments; `positionals[0]` must be the path to the badge JSON to revoke.
- * @param values - Parsed option values; must include `seed-b64` (a seed value or `@`-file reference) and may include `notes` as a string.
- */
 function cmdRevoke(positionals: string[], values: Record<string, unknown>): void {
   const badgePath = positionals[0] ?? fail("revoke requires a <badge.json> path");
   const seed = values["seed-b64"];
   if (typeof seed !== "string") fail("revoke requires --seed-b64 <value|@file>");
   const badge = readBadge(badgePath);
   badge.status = "revoked";
-  badge.revoked_at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  badge.revoked_at = nowIso();
   const notes = values["notes"];
   if (typeof notes === "string") badge.notes = notes;
-  const priv = privateKeyFromSeedB64(resolveValue(seed as string));
+  const priv = privateKeyFromSeedB64(resolveValue(seed));
   badge.digital_signature = signBadge(badge, priv);
   writeBadge(badgePath, badge);
   console.log(`revoked ${badgePath}`);
 }
 
 /**
- * Probe the live endpoints of every currently-certified badge, record dated
- * evidence + a persistent failure counter, and write a `revoke-list.json` of
- * badges that have failed `--threshold` times in a row.
- *
- * Options: `--registry`, `--out`, `--state <file>` (failure counters; defaults
- * to `<out>/probe-state.json`), `--threshold <n>` (default 3).
+ * Probe live endpoints of every currently-certified badge, record dated
+ * evidence + persistent failure counters, and write `revoke-list.json`
+ * (ALWAYS rewritten — `[]` when nothing crossed the threshold, so stale slugs
+ * can never drive automation).
  */
 async function cmdProbe(values: Record<string, unknown>): Promise<void> {
   const registry =
@@ -249,12 +193,7 @@ async function cmdProbe(values: Record<string, unknown>): Promise<void> {
     DEFAULT_REVOKE_THRESHOLD,
   );
 
-  const { results, toRevoke } = await runProbe({
-    registry,
-    out,
-    statePath,
-    threshold,
-  });
+  const { results, toRevoke } = await runProbe({ registry, out, statePath, threshold });
 
   const tally = (r: string): number => results.filter((x) => x.result === r).length;
   console.log(
@@ -262,8 +201,6 @@ async function cmdProbe(values: Record<string, unknown>): Promise<void> {
       `${tally("pass")} pass, ${tally("fail")} fail, ${tally("skip")} skip`,
   );
 
-  // Always rewrite the list (empty array when none) so stale slugs from a prior
-  // run can never drive automation.
   const listPath = join(out, "revoke-list.json");
   writeFileSync(listPath, JSON.stringify(toRevoke, null, 2) + "\n");
   if (toRevoke.length) {
@@ -275,15 +212,66 @@ async function cmdProbe(values: Record<string, unknown>): Promise<void> {
 }
 
 /**
- * Parse command-line arguments and invoke the matching command handler.
- *
- * This function reads CLI arguments, supports positionals, recognizes the commands
- * `keygen`, `sign`, `verify`, `validate`, `revoke`, and `probe`, and forwards
- * parsed positionals and option values to the corresponding handler.
- *
- * Supported option names: `--seed-b64`, `--pub`, `--registry`, `--out`, and `--notes`.
- * If the command is not one of the recognized names, the process is terminated via `fail`.
+ * Auto-renew certified badges the nightly probe can vouch for: clean passing
+ * record, declared checks, expiry inside [-grace, +window] days. Extends
+ * `expires_at` by the TTL from the old expiry and re-signs in place.
  */
+function cmdRenew(values: Record<string, unknown>): void {
+  const registry =
+    (values["registry"] as string | undefined) ?? "registry/badge-registry";
+  const statePath =
+    (values["state"] as string | undefined) ?? "registry/evidence/probe-state.json";
+  const windowDays = parsePositiveInt(
+    values["window-days"],
+    "--window-days",
+    DEFAULT_RENEW_WINDOW_DAYS,
+  );
+  const graceDays = parsePositiveInt(
+    values["grace-days"],
+    "--grace-days",
+    DEFAULT_RENEW_GRACE_DAYS,
+  );
+  const ttl = parsePositiveInt(
+    values["ttl-months"],
+    "--ttl-months",
+    DEFAULT_VALIDITY_MONTHS,
+  );
+  const dryRun = values["dry-run"] === true;
+
+  if (!existsSync(registry)) fail(`registry directory not found: ${registry}`);
+  const state: ProbeState = existsSync(statePath)
+    ? (JSON.parse(readFileSync(statePath, "utf8")) as ProbeState)
+    : {};
+
+  const candidates = renewCandidates(registry, state, { windowDays, graceDays });
+  if (candidates.length === 0) {
+    console.log("no badges are due for probe-backed renewal");
+    return;
+  }
+  if (dryRun) {
+    for (const c of candidates) {
+      console.log(`WOULD RENEW ${c.slug} (${c.reason}; expires ${c.expires_at})`);
+    }
+    return;
+  }
+
+  const seed = values["seed-b64"];
+  if (typeof seed !== "string") fail("renew requires --seed-b64 <value|@file>");
+  const priv = privateKeyFromSeedB64(resolveValue(seed));
+
+  for (const c of candidates) {
+    const badge = readBadge(c.file);
+    // Extend from the OLD expiry: early renewal loses nothing, grace grants nothing.
+    badge.expires_at = addMonthsIso(c.expires_at, ttl);
+    const errors = schemaErrors({ ...badge, digital_signature: "AA==" });
+    if (errors.length) fail(`${c.slug} fails schema:\n  ${errors.join("\n  ")}`);
+    badge.digital_signature = signBadge(badge, priv);
+    writeBadge(c.file, badge);
+    console.log(`renewed ${c.slug} (${c.reason}) -> expires ${badge.expires_at}`);
+  }
+  console.log(`renewed ${candidates.length} badge(s)`);
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { values, positionals } = parseArgs({
@@ -298,6 +286,9 @@ async function main(): Promise<void> {
       state: { type: "string" },
       threshold: { type: "string" },
       "ttl-months": { type: "string" },
+      "window-days": { type: "string" },
+      "grace-days": { type: "string" },
+      "dry-run": { type: "boolean" },
     },
   });
 
@@ -314,6 +305,8 @@ async function main(): Promise<void> {
       return cmdRevoke(positionals, values);
     case "probe":
       return cmdProbe(values);
+    case "renew":
+      return cmdRenew(values);
     default:
       fail(`unknown command "${command ?? ""}". See the header of cli.ts for usage.`);
   }

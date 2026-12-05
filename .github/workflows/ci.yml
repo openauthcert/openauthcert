@@ -9,25 +9,31 @@ on:
       - 'specs/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
+      - 'package.json'
       - 'tsconfig.base.json'
+      - '.github/workflows/ci.yml'
   push:
     branches: [main]
     paths:
       - 'packages/**'
       - 'specs/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
 
 jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Build packages
         run: pnpm -r --filter "./packages/*" build
       - name: Test packages
         run: pnpm -r --filter "./packages/*" test
+      - name: Coverage
+        run: pnpm -r --filter "./packages/*" coverage

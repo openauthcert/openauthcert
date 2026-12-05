@@ -1,18 +1,18 @@
 /** Filesystem-backed registry store using the nested layout. */
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Badge } from "@openauthcert/core";
 
 // A single path segment: lowercase alnum start, then alnum/dot/dash/underscore.
-// Blocks "/", "..", and other traversal vectors that the old Python lacked.
-const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/;
+// Blocks "/", "..", and other traversal vectors.
+const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export class RegistryStore {
   constructor(private readonly root: string) {}
@@ -24,11 +24,12 @@ export class RegistryStore {
     }
   }
 
+  /** Resolve inside the root, refusing anything that escapes it. */
   private ensureWithinRoot(...parts: string[]): string {
     const root = resolve(this.root);
     const target = resolve(root, ...parts);
     const rel = relative(root, target);
-    if (rel === ".." || rel.startsWith(`..${"/"}`) || rel.startsWith(`..${"\\"}`)) {
+    if (rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith("../")) {
       throw new Error("invalid path: outside registry root");
     }
     return target;
@@ -47,7 +48,9 @@ export class RegistryStore {
     const visit = (dir: string): void => {
       for (const name of readdirSync(dir).sort()) {
         const full = join(dir, name);
-        if (statSync(full).isDirectory()) visit(full);
+        const stat = lstatSync(full);
+        if (stat.isSymbolicLink()) continue;
+        if (stat.isDirectory()) visit(full);
         else if (name.endsWith(".json"))
           items.push(JSON.parse(readFileSync(full, "utf8")) as Badge);
       }

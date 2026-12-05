@@ -1,4 +1,4 @@
-.PHONY: install build test validate sign verify keygen site-dev site-build server
+.PHONY: install build test coverage validate sign verify keygen probe site-dev site-build server
 
 install:
 	pnpm install
@@ -8,6 +8,9 @@ build:
 
 test:
 	pnpm -r --filter "./packages/*" test
+
+coverage:
+	pnpm -r --filter "./packages/*" coverage
 
 # Validate the whole registry (schema + signature + path consistency).
 validate:
@@ -25,6 +28,9 @@ verify:
 
 keygen:
 	node packages/cli/dist/cli.js keygen
+
+probe:
+	node packages/cli/dist/cli.js probe --registry registry/badge-registry --out registry/evidence
 
 site-dev:
 	pnpm --filter openauthcert-site dev

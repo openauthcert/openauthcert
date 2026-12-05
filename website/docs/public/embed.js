@@ -11,11 +11,12 @@
  *   <script src="https://openauthcert.org/embed.js" async></script>
  *
  * Or with a single slug: <div data-openauthcert data-badge="acme-cloud/cloud-sso/1.0.0"></div>
+ * Add data-variant="white" for the white-background badge (for dark pages).
  *
- * The badge image is generated/refreshed on openauthcert.org, so it flips to
- * "expired" or "revoked" on its own. Clicking it opens the registry filtered to
- * that vendor + application. No tracking, no cookies, no external calls beyond
- * loading the badge image from openauthcert.org.
+ * The badge image is regenerated on openauthcert.org, so it flips to
+ * "expired" or "revoked" on its own. Clicking it opens the registry filtered
+ * to that vendor + application. No cookies, no tracking, no network calls
+ * beyond loading the badge image.
  *
  * URL logic mirrors `@openauthcert/core` (statusSvgPath / registryDeepLink).
  */
@@ -25,7 +26,7 @@
   var DEFAULT_SITE = "https://openauthcert.org";
 
   // Resolve the site origin from this script's own src so the widget works on
-  // staging/preview hosts too; fall back to the production domain.
+  // staging hosts too; fall back to the production domain.
   function siteOrigin() {
     try {
       var cur = document.currentScript;
@@ -34,6 +35,13 @@
       /* ignore */
     }
     return DEFAULT_SITE;
+  }
+
+  // Trim trailing slashes in linear time (no regex backtracking).
+  function trimTrailingSlashes(s) {
+    var end = s.length;
+    while (end > 0 && s.charCodeAt(end - 1) === 0x2f /* '/' */) end -= 1;
+    return s.slice(0, end);
   }
 
   function parseConfig(el) {
@@ -50,14 +58,9 @@
       }
     }
     if (!vendor || !application || !version) return null;
-    return { vendor: vendor, application: application, version: version };
-  }
-
-  // Trim trailing slashes in linear time (no regex backtracking).
-  function trimTrailingSlashes(s) {
-    var end = s.length;
-    while (end > 0 && s.charCodeAt(end - 1) === 0x2f /* '/' */) end -= 1;
-    return s.slice(0, end);
+    // Only "white" is a known variant; anything else falls back to default.
+    var variant = el.getAttribute("data-variant") === "white" ? "white" : "default";
+    return { vendor: vendor, application: application, version: version, variant: variant };
   }
 
   function urlsFor(cfg, site) {
@@ -65,8 +68,9 @@
     var v = encodeURIComponent(cfg.vendor);
     var a = encodeURIComponent(cfg.application);
     var ver = encodeURIComponent(cfg.version);
+    var suffix = cfg.variant === "white" ? "-white" : "";
     return {
-      img: base + "/badges/" + v + "/" + a + "/" + ver + ".svg",
+      img: base + "/badges/" + v + "/" + a + "/" + ver + suffix + ".svg",
       link: base + "/registry?vendor=" + v + "&app=" + a,
     };
   }

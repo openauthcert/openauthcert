@@ -1,5 +1,6 @@
 # Multi-stage build for the OpenAuthCert badge server.
-FROM node:26-slim AS builder
+# Node 22 in BOTH stages — matches CI and the workspace engines field.
+FROM node:22-slim AS builder
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
@@ -18,15 +19,15 @@ COPY specs specs
 RUN pnpm --filter @openauthcert/server... build \
   && pnpm deploy --filter @openauthcert/server --prod /app
 
-FROM node:26-slim AS runtime
+FROM node:22-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=builder /app /app
-# The schema is embedded into core at build time. The public key is still read
-# at runtime; ship it at the server's default path. Override with
-# OAC_PUBLIC_KEY_PEM / OAC_PUBLIC_KEY_PEM_PATH in production if preferred.
+# The schema is embedded into core at build time; the public key is read at
+# runtime. Ship it at the server's default path (override with
+# OAC_PUBLIC_KEY_PEM / OAC_PUBLIC_KEY_PEM_PATH in production if preferred).
 COPY --from=builder /repo/specs/badge-spec/public.pem /app/specs/badge-spec/public.pem
-# Provide the registry path via OAC_REGISTRY_ROOT or mount it as a volume.
+# Provide the registry via OAC_REGISTRY_ROOT or mount it as a volume.
 ENV OAC_REGISTRY_ROOT=/app/registry/badge-registry
 EXPOSE 8080
 CMD ["node", "dist/index.js"]

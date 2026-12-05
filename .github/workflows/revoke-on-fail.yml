@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       badge_path:
-        description: 'Badge JSON to revoke (e.g. registry/badge-registry/<vendor>/<application>/<version>.json)'
+        description: 'Badge JSON to revoke (registry/badge-registry/<vendor>/<application>/<version>.json)'
         required: true
       notes:
         description: 'Reason for revocation'
@@ -12,40 +12,73 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   revoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Build core + CLI
         run: pnpm --filter @openauthcert/cli... build
-      - name: Write signing key
-        run: printf '%s' "${{ secrets.OAC_PRIVATE_KEY_B64 }}" > "$RUNNER_TEMP/oac_seed.b64"
-      - name: Revoke and re-sign
+
+      # Inputs reach the shell ONLY via env (never inline ${{ }} inside run:)
+      # and badge_path is validated against the registry layout before use.
+      - name: Revoke, verify, and open an auto-merging PR
         env:
           BADGE_PATH: ${{ github.event.inputs.badge_path }}
           NOTES: ${{ github.event.inputs.notes }}
+          OAC_PRIVATE_KEY_B64: ${{ secrets.OAC_PRIVATE_KEY_B64 }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if ! printf '%s' "$BADGE_PATH" | grep -Eq '^registry/badge-registry/[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\.json$'; then
+            echo "::error::badge_path does not match the registry layout"
+            exit 1
+          fi
+          if [ ! -f "$BADGE_PATH" ]; then
+            echo "::error::badge file not found: $BADGE_PATH"
+            exit 1
+          fi
+          if [ -z "$OAC_PRIVATE_KEY_B64" ]; then
+            echo "::error::OAC_PRIVATE_KEY_B64 secret is not configured"
+            exit 1
+          fi
+          printf '%s' "$OAC_PRIVATE_KEY_B64" > "$RUNNER_TEMP/seed.b64"
           if [ -n "$NOTES" ]; then
             node packages/cli/dist/cli.js revoke "$BADGE_PATH" \
-              --seed-b64 "@$RUNNER_TEMP/oac_seed.b64" --notes "$NOTES"
+              --seed-b64 "@$RUNNER_TEMP/seed.b64" --notes "$NOTES"
           else
             node packages/cli/dist/cli.js revoke "$BADGE_PATH" \
-              --seed-b64 "@$RUNNER_TEMP/oac_seed.b64"
+              --seed-b64 "@$RUNNER_TEMP/seed.b64"
           fi
-      - name: Verify revocation
-        run: node packages/cli/dist/cli.js verify "${{ github.event.inputs.badge_path }}" --pub specs/badge-spec/public.pem
-      - name: Commit and push
-        run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git add "${{ github.event.inputs.badge_path }}"
-          git commit -m "Revoke badge ${{ github.event.inputs.badge_path }}"
-          git push
+          node packages/cli/dist/cli.js verify "$BADGE_PATH" --pub specs/badge-spec/public.pem
+
+          branch="manual-revoke/${{ github.run_id }}"
+          git config user.name "oac-bot"
+          git config user.email "bot@openauthcert.org"
+          git checkout -B "$branch"
+          git add "$BADGE_PATH"
+          git commit -m "Revoke badge (manual dispatch)"
+          git push -u origin "$branch"
+          {
+            echo "Manual revocation via workflow dispatch."
+            echo
+            echo "- Badge: \`$BADGE_PATH\`"
+            if [ -n "$NOTES" ]; then
+              echo "- Reason: $NOTES"
+            fi
+            echo
+            echo "This PR auto-merges once required checks pass."
+          } > "$RUNNER_TEMP/pr-body.md"
+          pr_url=$(gh pr create --base main --head "$branch" \
+            --title "Revoke badge (manual)" \
+            --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "opened $pr_url"
+          gh pr merge --auto --squash "$pr_url" \
+            || echo "::warning::could not enable auto-merge (is 'Allow auto-merge' enabled?); PR left open"

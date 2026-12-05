@@ -1,18 +1,15 @@
 {
+  "id": "c18e1c51-2f90-43aa-a4b9-b80700da1aa4",
   "vendor": "acme-cloud",
   "application": "cloud-sso",
   "version": "1.0.0",
   "badge_type": "free-oidc-support",
   "status": "certified",
-  "issued_at": "2026-05-01T12:00:00Z",
-  "expires_at": "2027-05-01T12:00:00Z",
+  "issued_at": "2026-12-04T12:00:00Z",
+  "expires_at": "2027-12-04T12:00:00Z",
   "evidence_urls": [
-    "https://id.acme.test/docs/oidc"
+    "https://openauthcert.org/spec"
   ],
-  "checks": {
-    "oidc_discovery": "https://id.acme.test/.well-known/openid-configuration",
-    "docs": "https://id.acme.test/docs/oidc"
-  },
-  "notes": "Initial certification release",
-  "digital_signature": "/S6qUvxFgm3tPuUNSJpYtRyHTJu1t3j836knLPSmfsLllWjt+sw6AgzxxhBbXxdUOMh3GGe2ionkb53ROIxACA=="
+  "notes": "Example badge used in documentation. acme-cloud is a fictional vendor (.test domains per RFC 6761); this entry demonstrates the format and is not a real certification.",
+  "digital_signature": "d/KNLA6mbkJuqccuYiYNQT6vipAuJ8IGSkoNVgh3xL8DvJDkXsrnJSCC3kl26fjCSIIyvuHeDPJ+GcDfWwQ2DA=="
 }

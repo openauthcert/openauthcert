@@ -1,0 +1,118 @@
+/**
+ * OpenAuthCert brand theme layer.
+ * Palette derived from the logo: indigo #4F46E5, emerald #10B981, ink #0F172A.
+ * Status colors (kept in sync with scripts/generate-badges.mjs):
+ *   certified #10B981 · expired #64748B · revoked #DC2626 · pending #D97706
+ */
+
+:root {
+  /* Brand ramp */
+  --vp-c-brand-1: #4f46e5;
+  --vp-c-brand-2: #6366f1;
+  --vp-c-brand-3: #818cf8;
+  --vp-c-brand-soft: rgba(99, 102, 241, 0.14);
+
+  /* Accent (emerald = "certified") */
+  --oac-accent: #10b981;
+  --oac-accent-soft: rgba(16, 185, 129, 0.14);
+
+  /* Status palette */
+  --oac-status-certified: #10b981;
+  --oac-status-certified-soft: rgba(16, 185, 129, 0.15);
+  --oac-status-expired: #64748b;
+  --oac-status-expired-soft: rgba(100, 116, 139, 0.15);
+  --oac-status-revoked: #dc2626;
+  --oac-status-revoked-soft: rgba(220, 38, 38, 0.12);
+  --oac-status-pending: #d97706;
+  --oac-status-pending-soft: rgba(217, 119, 6, 0.14);
+  --oac-status-denied: #dc2626;
+  --oac-status-denied-soft: rgba(220, 38, 38, 0.12);
+
+  --oac-radius: 12px;
+  --oac-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.06);
+
+  /* Home hero */
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #4f46e5 30%, #10b981);
+  --vp-home-hero-image-background-image: linear-gradient(
+    -45deg,
+    rgba(79, 70, 229, 0.5) 50%,
+    rgba(16, 185, 129, 0.5) 50%
+  );
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+.dark {
+  --vp-c-brand-1: #818cf8;
+  --vp-c-brand-2: #6366f1;
+  --vp-c-brand-3: #4f46e5;
+  --vp-c-brand-soft: rgba(99, 102, 241, 0.18);
+  --oac-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+@media (min-width: 640px) {
+  :root {
+    --vp-home-hero-image-filter: blur(72px);
+  }
+}
+
+/* Shared status chip (used by BadgeCard, VerifyForm, home teaser) */
+.oac-status {
+  display: inline-block;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: var(--oac-status-certified-soft);
+  color: var(--oac-status-certified);
+}
+.oac-status[data-status='expired'] {
+  background: var(--oac-status-expired-soft);
+  color: var(--oac-status-expired);
+}
+.oac-status[data-status='revoked'],
+.oac-status[data-status='denied'] {
+  background: var(--oac-status-revoked-soft);
+  color: var(--oac-status-revoked);
+}
+.oac-status[data-status='pending'] {
+  background: var(--oac-status-pending-soft);
+  color: var(--oac-status-pending);
+}
+
+/* Generic brand card */
+.oac-card {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: var(--oac-radius);
+  padding: 1rem 1.25rem;
+  background: var(--vp-c-bg-soft);
+  box-shadow: var(--oac-shadow);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.oac-card:hover,
+.oac-card:focus-within {
+  border-color: var(--vp-c-brand-1);
+}
+
+/* Buttons used outside the hero */
+.oac-btn {
+  display: inline-block;
+  border-radius: 10px;
+  padding: 0.55rem 1.1rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  background: var(--vp-c-brand-1);
+  color: #fff !important;
+  text-decoration: none !important;
+  transition: background 0.2s ease;
+}
+.oac-btn:hover {
+  background: var(--vp-c-brand-2);
+}
+.oac-btn.secondary {
+  background: transparent;
+  color: var(--vp-c-brand-1) !important;
+  border-color: var(--vp-c-brand-1);
+}

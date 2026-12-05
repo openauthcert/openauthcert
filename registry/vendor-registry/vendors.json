@@ -1,11 +1,12 @@
 {
-  "version": "2024-01-01",
+  "version": "2026-12-04",
   "vendors": [
     {
       "id": "acme-cloud",
       "name": "Acme Cloud Identity",
       "website": "https://id.acme.test",
-      "contact": "security@acme.test"
+      "contact": "security@acme.test",
+      "example": true
     }
   ]
 }

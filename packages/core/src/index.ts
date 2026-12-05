@@ -1,4 +1,4 @@
-/** Node entry point: full surface (canonicalization + types + schema + crypto). */
+/** Node entry point: full surface (canonicalization + types + lifecycle + embed + schema + crypto). */
 export * from "./canonicalize.js";
 export * from "./types.js";
 export * from "./status.js";
